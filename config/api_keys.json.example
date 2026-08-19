@@ -1,0 +1,33 @@
+{
+  "gemini_api_key": "TU_CLAVE_API_DE_GEMINI_AQUI",
+  "os_system": "windows",
+  "morning_brief_enabled": true,
+  "assistant_name": "JARVIS",
+  "user_name": "Señor",
+  "hotkeys": {
+    "toggle_window": {
+      "enabled": true,
+      "keys": "ctrl+alt+j"
+    },
+    "toggle_microphone": {
+      "enabled": true,
+      "keys": "ctrl+alt+m"
+    },
+    "dictation": {
+      "enabled": true,
+      "keys": "ctrl+shift+space"
+    },
+    "interrupt": {
+      "enabled": true,
+      "keys": "ctrl+alt+x"
+    },
+    "talk": {
+      "enabled": false,
+      "keys": "ctrl+space"
+    },
+    "mini_mode": {
+      "enabled": true,
+      "keys": "ctrl+alt+space"
+    }
+  }
+}

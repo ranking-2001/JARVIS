@@ -335,6 +335,8 @@ class _SysMetrics:
             }
 
 
+from core import version as _version
+
 _metrics = _SysMetrics()
 
 # ponytail: solo etiqueta visible — los identificadores de estado siguen en ingles
@@ -2477,7 +2479,7 @@ class MainWindow(QMainWindow):
         if _ui_color and _ui_color.lower() != DEFAULT_UI_COLOR:
             apply_ui_accent(_ui_color)
 
-        self.setWindowTitle(f"{_display} — MARK XLIX")
+        self.setWindowTitle(f"{_display} — {_version.etiqueta()}")
         self.setMinimumSize(_MIN_W, _MIN_H)
         self.resize(_DEFAULT_W, _DEFAULT_H)
 
@@ -3449,7 +3451,7 @@ class MainWindow(QMainWindow):
             l.setStyleSheet(f"color: {color}; background: transparent;")
             return l
 
-        lay.addWidget(_badge("MARK XLIX", C.PRI_DIM))
+        lay.addWidget(_badge(_version.etiqueta(), C.PRI_DIM))
         lay.addSpacing(8)
         self._drawer_btn = QPushButton("⚙")
         self._drawer_btn.setFixedSize(26, 26)
@@ -3564,7 +3566,7 @@ class MainWindow(QMainWindow):
         for txt, col in [
             ("NÚCLEO IA\nACTIVO", C.GREEN),
             ("SEG\nAUTORIZADA",   C.PRI),
-            ("PROTOCOLO\nXLIX",  C.TEXT_DIM),
+            (f"PROTOCOLO\n{_version.MARK}", C.TEXT_DIM),
         ]:
             lbl = QLabel(txt)
             lbl.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
@@ -4127,7 +4129,7 @@ class MainWindow(QMainWindow):
         ui_color  = ajustes.get("ui_color", "")
         self._assistant_name = name.strip() or "JARVIS"
         display = self._assistant_name.upper()
-        self.setWindowTitle(f"{display} — MARK XLIX")
+        self.setWindowTitle(f"{display} — {_version.etiqueta()}")
         self._title_lbl.setText(display)
         if display in ("JARVIS", "J.A.R.V.I.S"):
             self._sub_lbl.setText("Just A Rather Very Intelligent System")
