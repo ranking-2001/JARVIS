@@ -78,7 +78,7 @@ def _pip(package: str, log: Callable | None = None) -> bool:
     ok = result.returncode == 0
     if not ok and log:
         stderr = result.stderr.decode(errors="replace").strip()
-        log(f"ERR: {package} install failed — {stderr[:140]}")
+        log(f"ERR: Falló la instalación de {package} — {stderr[:140]}")
     return ok
 
 
@@ -112,12 +112,12 @@ def install_for_config(config: dict, log: Callable | None = None) -> None:
 
     if not missing:
         if log:
-            log("SYS: All dependencies already installed ✓")
+            log("SYS: Todas las dependencias ya están instaladas ✓")
         return
 
     pkg_names = ", ".join(p for _, p in missing)
     if log:
-        log(f"SYS: Installing {len(missing)} package(s): {pkg_names}")
+        log(f"SYS: Instalando {len(missing)} paquete(s): {pkg_names}")
 
     for _mod, pkg in missing:
         _pip(pkg, log)
@@ -126,13 +126,13 @@ def install_for_config(config: dict, log: Callable | None = None) -> None:
     if not _available("playwright"):
         _pip("playwright", log)
         if log:
-            log("SYS: Downloading Playwright browser (Chromium, ~150 MB — one-time)…")
+            log("SYS: Descargando el navegador de Playwright (Chromium, ~150 MB — solo una vez)…")
         subprocess.run(
             [sys.executable, "-m", "playwright", "install", "chromium"],
             capture_output=True,
         )
         if log:
-            log("SYS: Playwright browser ready.")
+            log("SYS: Navegador de Playwright listo.")
 
     if log:
-        log("SYS: All dependencies ready ✓")
+        log("SYS: Todas las dependencias listas ✓")
