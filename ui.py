@@ -1806,6 +1806,124 @@ class RemoteKeyOverlay(QWidget):
         self.closed.emit()
 
 
+class RevisionDictado(QWidget):
+    """Ventana flotante con la transcripción antes de pegarla.
+
+    Es una ventana de nivel superior, no hija de MainWindow: el dictado se usa
+    sobre todo con JARVIS escondido en la bandeja.
+    """
+
+    _W, _H = 440, 210
+
+    def __init__(self):
+        super().__init__(None)
+        self.setWindowFlags(
+            Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(f"""
+            RevisionDictado {{
+                background: rgba(0, 6, 10, 248);
+                border: 1px solid {C.BORDER_B};
+                border-radius: 8px;
+            }}
+        """)
+        self.setFixedSize(self._W, self._H)
+
+        self._texto = ""
+        self._hwnd  = 0
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 12, 16, 12)
+        lay.setSpacing(8)
+
+        hdr = QHBoxLayout()
+        t = QLabel("🎤  DICTADO")
+        t.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
+        t.setStyleSheet(f"color: {C.PRI}; background: transparent;")
+        hdr.addWidget(t)
+        hdr.addStretch()
+        x = QPushButton("✕")
+        x.setFixedSize(18, 18)
+        x.setCursor(Qt.CursorShape.PointingHandCursor)
+        x.setStyleSheet(
+            f"color: {C.TEXT_DIM}; background: transparent; border: none;"
+        )
+        x.clicked.connect(self.hide)
+        hdr.addWidget(x)
+        lay.addLayout(hdr)
+
+        self._campo = QTextEdit()
+        self._campo.setFont(QFont("Segoe UI", 10))
+        self._campo.setStyleSheet(f"""
+            QTextEdit {{
+                background: #000d12; color: {C.TEXT};
+                border: 1px solid {C.BORDER}; border-radius: 4px;
+                padding: 6px 8px;
+            }}
+        """)
+        lay.addWidget(self._campo, stretch=1)
+
+        fila = QHBoxLayout()
+        fila.setSpacing(8)
+
+        def _boton(texto, color, borde):
+            b = QPushButton(texto)
+            b.setFixedHeight(30)
+            b.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setStyleSheet(
+                f"QPushButton {{ background: transparent; color: {color}; "
+                f"border: 1px solid {borde}; border-radius: 3px; }}"
+                f"QPushButton:hover {{ background: {C.PRI_GHO}; }}"
+            )
+            return b
+
+        b_cancel = _boton("CANCELAR", C.TEXT_MED, C.BORDER)
+        b_cancel.clicked.connect(self.hide)
+        fila.addWidget(b_cancel)
+
+        b_copiar = _boton("COPIAR", C.TEXT, C.BORDER_B)
+        b_copiar.clicked.connect(self._copiar)
+        fila.addWidget(b_copiar)
+
+        b_pegar = _boton("▸  PEGAR", C.PRI, C.PRI_DIM)
+        b_pegar.clicked.connect(self._pegar)
+        fila.addWidget(b_pegar)
+
+        lay.addLayout(fila)
+        self.hide()
+
+    def mostrar(self, texto: str, hwnd: int = 0):
+        self._texto = texto
+        self._hwnd  = hwnd
+        self._campo.setPlainText(texto)
+        pantalla = QApplication.primaryScreen().availableGeometry()
+        self.move(
+            pantalla.center().x() - self._W // 2,
+            pantalla.bottom() - self._H - 60,
+        )
+        self.show()
+        self.raise_()
+        self._campo.setFocus()
+
+    def _copiar(self):
+        from core.dictation import copiar
+
+        copiar(self._campo.toPlainText())
+        self.hide()
+
+    def _pegar(self):
+        from core.dictation import pegar_en_ventana_activa
+
+        texto = self._campo.toPlainText()
+        self.hide()
+        QApplication.processEvents()   # que la ventanita desaparezca antes de pegar
+        pegar_en_ventana_activa(texto, hwnd=self._hwnd)
+
+
 class MainWindow(QMainWindow):
     _log_sig        = pyqtSignal(str)
     _state_sig      = pyqtSignal(str)
@@ -1981,6 +2099,8 @@ class MainWindow(QMainWindow):
         self._salir_de_verdad = False
         self._bandeja  = None
         self._atajos   = None
+        self._dictado  = None
+        self._revision = None
         self._init_escritorio()
 
     # ── Icono, bandeja y atajos globales ────────────────────────────────────
@@ -2014,6 +2134,7 @@ class MainWindow(QMainWindow):
         atajos = {
             "micro":   cfg.get("hotkey_mute", "ctrl+alt+m"),
             "ventana": cfg.get("hotkey_window", "ctrl+alt+j"),
+            "dictado": cfg.get("hotkey_dictation", "ctrl+shift+space"),
         }
         try:
             self._atajos = AtajosGlobales(self)
@@ -2024,8 +2145,65 @@ class MainWindow(QMainWindow):
         except Exception as e:
             print(f"[Atajos] Deshabilitados: {e}")
 
+        if cfg.get("dictation_enabled", True):
+            self._init_dictado(cfg)
+
+    # ── Dictado global ──────────────────────────────────────────────────────
+
+    def _init_dictado(self, cfg: dict):
+        try:
+            from core.dictation import Dictado
+        except Exception as e:
+            print(f"[Dictado] No disponible: {e}")
+            return
+
+        self._revision = RevisionDictado()
+        self._dictado = Dictado(
+            atajo=cfg.get("hotkey_dictation", "ctrl+shift+space"),
+            modelo=cfg.get("stt_model", "base"),
+            estilo_fn=lambda: _read_full_config().get("dictation_style", "limpio"),
+            api_key_fn=lambda: _read_full_config().get("gemini_api_key", ""),
+            parent=self,
+        )
+        self._dictado.estado.connect(self._on_estado_dictado)
+        self._dictado.transcrito.connect(self._on_texto_dictado)
+        self._dictado.aviso.connect(lambda m: self._log.append_log(f"SYS: {m}"))
+        self._dictado.precargar()
+
+    def _on_estado_dictado(self, estado: str):
+        if estado == "grabando":
+            self._log.append_log("SYS: Dictado — grabando…")
+            if self._bandeja:
+                self._bandeja.tray.setToolTip("JARVIS — dictando…")
+        elif estado == "transcribiendo":
+            self._log.append_log("SYS: Dictado — transcribiendo…")
+        elif self._bandeja:
+            self._bandeja.refrescar_micro(self._muted)
+
+    def _on_texto_dictado(self, texto: str):
+        from core.dictation import copiar, pegar_en_ventana_activa
+
+        modo = _read_full_config().get("dictation_after", "pegar")
+        hwnd = getattr(self._dictado, "hwnd_destino", 0)
+
+        # El registro guarda solo un extracto: el dictado puede ser privado
+        extracto = texto if len(texto) <= 60 else texto[:60] + "…"
+        self._log.append_log(f"SYS: Dictado — «{extracto}»")
+
+        if modo == "revisar":
+            self._revision.mostrar(texto, hwnd)
+        elif modo == "copiar":
+            copiar(texto)
+            if self._bandeja:
+                self._bandeja.avisar("Dictado copiado", extracto)
+        else:
+            pegar_en_ventana_activa(texto, hwnd=hwnd)
+
     def _on_atajo_global(self, nombre: str):
-        if nombre == "micro":
+        if nombre == "dictado":
+            if getattr(self, "_dictado", None):
+                self._dictado.alternar()
+        elif nombre == "micro":
             self._toggle_mute()
         elif nombre == "ventana":
             if self.isVisible() and not self.isMinimized():
