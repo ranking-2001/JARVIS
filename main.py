@@ -80,6 +80,15 @@ def _get_api_key() -> str:
         return json.load(f)["gemini_api_key"]
 
 
+def _gemini_enabled() -> bool:
+    """Interruptor de Configuracion. Ausente = activada, para configs antiguas."""
+    try:
+        with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
+            return bool(json.load(f).get("gemini_enabled", True))
+    except Exception:
+        return True
+
+
 def _load_system_prompt() -> str:
     try:
         return PROMPT_PATH.read_text(encoding="utf-8")
@@ -1411,8 +1420,22 @@ class JarvisLive:
             print(f"[Dashboard] Disabled: {e}")
             self._dashboard = None
 
+        _pausa_avisada = False
         while True:
             try:
+                # Conexion pausada desde Configuracion: no intentar conectar.
+                # Se relee en cada vuelta, asi el cambio surte efecto sin reiniciar.
+                if not _gemini_enabled():
+                    if not _pausa_avisada:
+                        self.ui.set_state("SLEEPING")
+                        self.ui.write_log("SYS: Conexion a Gemini pausada en Configuracion.")
+                        _pausa_avisada = True
+                    await asyncio.sleep(3)
+                    continue
+                if _pausa_avisada:
+                    self.ui.write_log("SYS: Conexion a Gemini reanudada.")
+                    _pausa_avisada = False
+
                 print("[JARVIS] Connecting...")
                 self.ui.set_state("THINKING")
                 config = self._build_config()

@@ -1256,11 +1256,13 @@ class HueWheel(QWidget):
 class CustomizeOverlay(QWidget):
     """Floating overlay — change assistant name, user name and UI colour."""
 
-    saved = pyqtSignal(str, str, str)   # assistant_name, user_name, ui_color
-    _OW, _OH = 400, 500
+    # dict: assistant_name, user_name, ui_color, gemini_api_key, gemini_enabled
+    saved = pyqtSignal(dict)
+    _OW, _OH = 400, 640
 
     def __init__(self, assistant_name="JARVIS", user_name="",
-                 ui_color=DEFAULT_UI_COLOR, parent=None):
+                 ui_color=DEFAULT_UI_COLOR, api_key="", gemini_enabled=True,
+                 parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
@@ -1307,6 +1309,44 @@ class CustomizeOverlay(QWidget):
         self._user_input.setFixedHeight(32)
         self._user_input.setStyleSheet(_fs)
         lay.addWidget(self._user_input)
+
+        # ── Clave API de Gemini ──────────────────────────────────────────────
+        lay.addSpacing(4)
+        key_hdr = QHBoxLayout()
+        key_hdr.addWidget(_lbl("CLAVE API DE GEMINI", 8, color=C.TEXT_DIM,
+                               align=Qt.AlignmentFlag.AlignLeft))
+        key_hdr.addStretch()
+        self._eye_btn = QPushButton("MOSTRAR")
+        self._eye_btn.setFixedSize(64, 20)
+        self._eye_btn.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+        self._eye_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._eye_btn.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent; color: {C.TEXT_MED};
+                border: 1px solid {C.BORDER}; border-radius: 3px;
+            }}
+            QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
+        """)
+        self._eye_btn.clicked.connect(self._toggle_key_echo)
+        key_hdr.addWidget(self._eye_btn)
+        lay.addLayout(key_hdr)
+
+        self._key_input = QLineEdit(api_key or "")
+        self._key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self._key_input.setPlaceholderText("AIza…   (vacío = conservar la actual)")
+        self._key_input.setFont(QFont("Courier New", 10))
+        self._key_input.setFixedHeight(32)
+        self._key_input.setStyleSheet(_fs)
+        lay.addWidget(self._key_input)
+
+        self._gemini_on = bool(gemini_enabled)
+        self._conn_btn  = QPushButton()
+        self._conn_btn.setFixedHeight(30)
+        self._conn_btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+        self._conn_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._conn_btn.clicked.connect(self._toggle_gemini)
+        self._paint_conn_btn()
+        lay.addWidget(self._conn_btn)
 
         # ── UI colour — renk çarkı ───────────────────────────────────────────
         lay.addSpacing(4)
@@ -1418,10 +1458,37 @@ class CustomizeOverlay(QWidget):
             self.on_preview(self._initial_color)
         self.hide()
 
+    def _toggle_key_echo(self):
+        oculto = self._key_input.echoMode() == QLineEdit.EchoMode.Password
+        self._key_input.setEchoMode(
+            QLineEdit.EchoMode.Normal if oculto else QLineEdit.EchoMode.Password
+        )
+        self._eye_btn.setText("OCULTAR" if oculto else "MOSTRAR")
+
+    def _toggle_gemini(self):
+        self._gemini_on = not self._gemini_on
+        self._paint_conn_btn()
+
+    def _paint_conn_btn(self):
+        if self._gemini_on:
+            self._conn_btn.setText("◉  CONEXIÓN A GEMINI: ACTIVA")
+            col, bor = C.GREEN, C.GREEN
+        else:
+            self._conn_btn.setText("◎  CONEXIÓN A GEMINI: PAUSADA")
+            col, bor = C.TEXT_MED, C.BORDER
+        self._conn_btn.setStyleSheet(
+            f"QPushButton {{ background: transparent; color: {col}; "
+            f"border: 1px solid {bor}; border-radius: 3px; }}"
+        )
+
     def _save(self):
-        name = self._name_input.text().strip() or "JARVIS"
-        user = self._user_input.text().strip()
-        self.saved.emit(name, user, self._sel_color or DEFAULT_UI_COLOR)
+        self.saved.emit({
+            "assistant_name": self._name_input.text().strip() or "JARVIS",
+            "user_name":      self._user_input.text().strip(),
+            "ui_color":       self._sel_color or DEFAULT_UI_COLOR,
+            "gemini_api_key": self._key_input.text().strip(),
+            "gemini_enabled": self._gemini_on,
+        })
         self.hide()
 
 
@@ -3088,6 +3155,8 @@ class MainWindow(QMainWindow):
             cfg.get("assistant_name", "JARVIS") or "JARVIS",
             cfg.get("user_name", ""),
             cfg.get("ui_color", "") or DEFAULT_UI_COLOR,
+            api_key=cfg.get("gemini_api_key", "") or "",
+            gemini_enabled=cfg.get("gemini_enabled", True),
             parent=cw,
         )
         ow, oh = CustomizeOverlay._OW, CustomizeOverlay._OH
@@ -3108,8 +3177,11 @@ class MainWindow(QMainWindow):
         if apply_ui_accent(hex_color):
             retheme_all_widgets(old, current_palette())
 
-    def _apply_name_update(self, name: str, user_name: str, ui_color: str = ""):
+    def _apply_name_update(self, ajustes: dict):
         """Update all name/theme-dependent UI elements and persist to config."""
+        name      = ajustes.get("assistant_name", "JARVIS")
+        user_name = ajustes.get("user_name", "")
+        ui_color  = ajustes.get("ui_color", "")
         self._assistant_name = name.strip() or "JARVIS"
         display = self._assistant_name.upper()
         self.setWindowTitle(f"{display} — MARK XLIX")
@@ -3135,10 +3207,26 @@ class MainWindow(QMainWindow):
             data["user_name"] = user_name.strip()
             if ui_color:
                 data["ui_color"] = ui_color.strip().lower()
+
+            # Campo vacio = conservar la clave que ya habia. Nunca se borra sola.
+            clave_nueva = (ajustes.get("gemini_api_key") or "").strip()
+            clave_vieja = (data.get("gemini_api_key") or "").strip()
+            if clave_nueva:
+                data["gemini_api_key"] = clave_nueva
+            data["gemini_enabled"] = bool(ajustes.get("gemini_enabled", True))
+
             API_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
-            self._log.append_log(f"SYS: Identity updated — {display}")
+            self._log.append_log(f"SYS: Identidad actualizada — {display}")
             if color_changed:
-                self._log.append_log(f"SYS: UI colour applied — {ui_color}")
+                self._log.append_log(f"SYS: Color de interfaz aplicado — {ui_color}")
+            if clave_nueva and clave_nueva != clave_vieja:
+                self._log.append_log(
+                    "SYS: Clave API guardada — reinicia JARVIS para usarla."
+                )
+            if not data["gemini_enabled"]:
+                self._log.append_log(
+                    "SYS: Conexión a Gemini pausada. JARVIS no se conectará."
+                )
         except Exception as e:
             self._log.append_log(f"ERR: Config save failed — {e}")
 
