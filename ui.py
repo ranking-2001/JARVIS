@@ -1978,6 +1978,95 @@ class MainWindow(QMainWindow):
         sc_intr = QShortcut(QKeySequence("Escape"), self)
         sc_intr.activated.connect(self._do_interrupt)
 
+        self._salir_de_verdad = False
+        self._bandeja  = None
+        self._atajos   = None
+        self._init_escritorio()
+
+    # ── Icono, bandeja y atajos globales ────────────────────────────────────
+
+    def _init_escritorio(self):
+        """Icono de ventana, bandeja del sistema y atajos globales.
+
+        Todo opcional: si algo falla JARVIS arranca igual, solo sin esa pieza.
+        """
+        try:
+            from core.tray import AtajosGlobales, BandejaJarvis, aplicar_icono
+        except Exception as e:
+            print(f"[Escritorio] Modulo no disponible: {e}")
+            return
+
+        cfg = _read_full_config()
+        aplicar_icono(QApplication.instance(), self)
+
+        if cfg.get("tray_enabled", True) and BandejaJarvis.disponible():
+            try:
+                self._bandeja = BandejaJarvis(
+                    self,
+                    al_alternar_micro=self._toggle_mute,
+                    al_abrir_config=self._abrir_config_desde_bandeja,
+                    al_salir=self._salir_completamente,
+                    parent=self,
+                )
+            except Exception as e:
+                print(f"[Bandeja] No se pudo crear: {e}")
+
+        atajos = {
+            "micro":   cfg.get("hotkey_mute", "ctrl+alt+m"),
+            "ventana": cfg.get("hotkey_window", "ctrl+alt+j"),
+        }
+        try:
+            self._atajos = AtajosGlobales(self)
+            self._atajos.disparado.connect(self._on_atajo_global)
+            for nombre, combo in atajos.items():
+                if not self._atajos.registrar(nombre, combo):
+                    print(f"[Atajos] No se pudo registrar {combo} ({nombre})")
+        except Exception as e:
+            print(f"[Atajos] Deshabilitados: {e}")
+
+    def _on_atajo_global(self, nombre: str):
+        if nombre == "micro":
+            self._toggle_mute()
+        elif nombre == "ventana":
+            if self.isVisible() and not self.isMinimized():
+                self._ocultar_en_bandeja()
+            elif self._bandeja:
+                self._bandeja.mostrar_ventana()
+            else:
+                self.showNormal(); self.raise_(); self.activateWindow()
+
+    def _abrir_config_desde_bandeja(self):
+        if self._bandeja:
+            self._bandeja.mostrar_ventana()
+        self._open_customize()
+
+    def _ocultar_en_bandeja(self):
+        self.hide()
+
+    def _salir_completamente(self):
+        self._salir_de_verdad = True
+        if self._atajos:
+            self._atajos.liberar()
+        if self._bandeja:
+            self._bandeja.ocultar()
+        QApplication.instance().quit()
+
+    def closeEvent(self, event):
+        """La X esconde en la bandeja; solo 'Salir completamente' cierra."""
+        if self._bandeja and not self._salir_de_verdad:
+            event.ignore()
+            self.hide()
+            if not getattr(self, "_aviso_bandeja_dado", False):
+                self._bandeja.avisar(
+                    "JARVIS sigue activo",
+                    "Sigo escuchando en la bandeja. Clic para volver.",
+                )
+                self._aviso_bandeja_dado = True
+            return
+        if self._atajos:
+            self._atajos.liberar()
+        super().closeEvent(event)
+
     def _show_camera_frame(self, img_bytes: bytes):
         """Slot — display camera preview overlay (main thread)."""
         self._cam_preview.show_frame(img_bytes)
@@ -2956,7 +3045,7 @@ class MainWindow(QMainWindow):
             l.setStyleSheet(f"color: {color}; background: transparent;")
             return l
 
-        lay.addWidget(_fl("[F4] Silenciar  ·  [F11] Pantalla completa"))
+        lay.addWidget(_fl("[F4] Silenciar  ·  [F11] Pantalla completa  ·  [Ctrl+Alt+M] global"))
         lay.addStretch()
         lay.addWidget(_fl("By FatihMakes", C.PRI_DIM))
         return w
@@ -3269,10 +3358,12 @@ class MainWindow(QMainWindow):
         self._style_mute_btn()
         if self._muted:
             self._apply_state("MUTED")
-            self._log.append_log("SYS: Microphone muted.")
+            self._log.append_log("SYS: Micrófono silenciado.")
         else:
             self._apply_state("LISTENING")
-            self._log.append_log("SYS: Microphone active.")
+            self._log.append_log("SYS: Micrófono activo.")
+        if getattr(self, "_bandeja", None):
+            self._bandeja.refrescar_micro(self._muted)
 
     def _style_mute_btn(self):
         if self._muted:
