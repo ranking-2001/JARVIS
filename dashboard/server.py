@@ -396,8 +396,68 @@ class DashboardServer:
         return key
 
     @staticmethod
+    def _asegurar_certs() -> bool:
+        """Genera un certificado autofirmado propio de esta maquina si no hay.
+
+        Antes el repositorio traia un par de claves fijo, con lo que todas las
+        instalaciones compartian la misma clave privada: cualquiera con una
+        copia del repositorio podia suplantar este panel o descifrar su
+        trafico. Ahora cada equipo genera el suyo y no se versiona.
+        """
+        certs = BASE_DIR / "config" / "certs"
+        clave, cert = certs / "jarvis.key", certs / "jarvis.crt"
+        if clave.exists() and cert.exists():
+            return True
+        try:
+            import datetime
+
+            from cryptography import x509
+            from cryptography.hazmat.primitives import hashes, serialization
+            from cryptography.hazmat.primitives.asymmetric import rsa
+            from cryptography.x509.oid import NameOID
+        except Exception as e:
+            print(f"[Dashboard] Sin cryptography, el panel ira en HTTP: {e}")
+            return False
+
+        try:
+            certs.mkdir(parents=True, exist_ok=True)
+            k = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+            nombre = x509.Name([
+                x509.NameAttribute(NameOID.COMMON_NAME, "JARVIS Remote Dashboard"),
+                x509.NameAttribute(NameOID.ORGANIZATION_NAME, "JARVIS"),
+            ])
+            ahora = datetime.datetime.now(datetime.timezone.utc)
+            c = (
+                x509.CertificateBuilder()
+                .subject_name(nombre)
+                .issuer_name(nombre)
+                .public_key(k.public_key())
+                .serial_number(x509.random_serial_number())
+                .not_valid_before(ahora - datetime.timedelta(days=1))
+                .not_valid_after(ahora + datetime.timedelta(days=3650))
+                .add_extension(
+                    x509.SubjectAlternativeName([x509.DNSName("localhost")]),
+                    critical=False,
+                )
+                .sign(k, hashes.SHA256())
+            )
+            clave.write_bytes(k.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.TraditionalOpenSSL,
+                encryption_algorithm=serialization.NoEncryption(),
+            ))
+            cert.write_bytes(c.public_bytes(serialization.Encoding.PEM))
+            print("[Dashboard] Certificado propio generado en config/certs/")
+            return True
+        except Exception as e:
+            print(f"[Dashboard] No se pudo generar el certificado: {e}")
+            return False
+
+    @staticmethod
     def _ssl_enabled() -> bool:
         certs = BASE_DIR / "config" / "certs"
+        if not ((certs / "jarvis.key").exists() and (certs / "jarvis.crt").exists()):
+            DashboardServer._asegurar_certs()
         return (certs / "jarvis.key").exists() and (certs / "jarvis.crt").exists()
 
     def get_url(self) -> str:
