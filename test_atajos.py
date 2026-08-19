@@ -139,15 +139,21 @@ def test_panel_emite_lo_editado():
     assert recibido["toggle_microphone"]["enabled"] is False
 
 
-def test_acciones_pendientes_no_se_registran():
-    """talk y mini_mode aún no hacen nada: no deben ocupar combinaciones."""
-    from core.hotkeys import implementada
+def test_todas_las_acciones_tienen_efecto():
+    from core.hotkeys import ACCIONES, implementada
 
-    assert implementada("toggle_window")
-    assert implementada("dictation")
-    assert implementada("interrupt")
-    assert not implementada("talk")
-    assert not implementada("mini_mode")
+    for nombre in ACCIONES:
+        assert implementada(nombre), f"{nombre} figura sin efecto"
+
+
+def test_talk_viene_desactivado():
+    """Ctrl+Space lo usan Windows y los editores: no se registra sin permiso."""
+    from core.hotkeys import por_defecto
+
+    d = por_defecto()
+    assert d["talk"]["keys"] == "ctrl+space"
+    assert d["talk"]["enabled"] is False, "no debe robar Ctrl+Space de fábrica"
+    assert d["mini_mode"]["enabled"] is True
 
 
 if __name__ == "__main__":
@@ -158,5 +164,6 @@ if __name__ == "__main__":
     test_conflictos()
     test_panel_bloquea_guardado_con_conflicto()
     test_panel_emite_lo_editado()
-    test_acciones_pendientes_no_se_registran()
-    print("OK — 8 comprobaciones de atajos pasadas")
+    test_todas_las_acciones_tienen_efecto()
+    test_talk_viene_desactivado()
+    print("OK — 9 comprobaciones de atajos pasadas")

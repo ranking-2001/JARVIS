@@ -203,6 +203,7 @@ class Dictado(QObject):
         self._stream    = None
         self._t0        = 0.0
         self.hwnd_destino = 0   # ventana que tenia el foco al empezar a dictar
+        self.manual = False     # True = lo lanzo un boton, no el atajo
 
         self._vigilante = QTimer(self)
         self._vigilante.setInterval(30)
@@ -239,9 +240,30 @@ class Dictado(QObject):
         """Lo llama el atajo global. Empieza a grabar si no lo estaba ya."""
         if self._grabando:
             return
+        self.manual = False
         self._iniciar()
 
-    def _iniciar(self) -> None:
+    def iniciar_manual(self) -> bool:
+        """Graba hasta que se llame a detener_manual().
+
+        Lo usa el boton de microfono de JARVIS Mini: ahi no hay ninguna tecla
+        mantenida que vigilar, asi que el ciclo lo cierra el segundo clic.
+        """
+        if self._grabando:
+            return False
+        self.manual = True
+        self._iniciar(vigilar_teclas=False)
+        return self._grabando
+
+    def detener_manual(self) -> None:
+        if self._grabando:
+            self._detener()
+
+    @property
+    def grabando(self) -> bool:
+        return self._grabando
+
+    def _iniciar(self, vigilar_teclas: bool = True) -> None:
         if self._stt is None:
             self.precargar()
             self.aviso.emit("Cargando el modelo de voz, prueba en unos segundos…")
@@ -275,7 +297,8 @@ class Dictado(QObject):
 
         self._grabando = True
         self.estado.emit("grabando")
-        self._vigilante.start()
+        if vigilar_teclas:
+            self._vigilante.start()
 
     def _comprobar_soltada(self) -> None:
         pasado = time.monotonic() - self._t0

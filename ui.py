@@ -717,7 +717,7 @@ class LogWidget(QTextEdit):
         self._pos    = 0
         tl = self._text.lower()
         _ai_pfx = f"{self._ai_name_lc}:"
-        if   tl.startswith("you:"):                              self._tag = "you"
+        if   tl.startswith("tú:") or tl.startswith("you:"):       self._tag = "you"
         elif tl.startswith(_ai_pfx) or tl.startswith("jarvis:"): self._tag = "ai"
         elif tl.startswith("file:"):                             self._tag = "file"
         elif "err" in tl:                                        self._tag = "err"
@@ -1820,6 +1820,244 @@ class RemoteKeyOverlay(QWidget):
         self.closed.emit()
 
 
+class JarvisMini(QWidget):
+    """Ventana rápida tipo Spotlight — preguntar sin abrir toda la interfaz.
+
+    Se abre con un atajo global, acepta texto o voz, y muestra la respuesta ahí
+    mismo. Es una ventana de nivel superior porque el uso normal es con JARVIS
+    escondido en la bandeja.
+    """
+
+    enviado    = pyqtSignal(str)   # texto que el usuario quiere mandar
+    voz_pedida = pyqtSignal()      # pulsó el botón de micrófono
+
+    _W = 560
+    _H_CERRADA = 132
+    _H_ABIERTA = 300
+
+    def __init__(self, nombre_asistente: str = "JARVIS"):
+        super().__init__(None)
+        self.setWindowFlags(
+            Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
+        self._pintar_marco()
+
+        self._nombre = nombre_asistente
+        self._arrastre = None
+        self._grabando = False
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(18, 14, 18, 14)
+        lay.setSpacing(10)
+
+        # ── cabecera ────────────────────────────────────────────────────────
+        cab = QHBoxLayout()
+        cab.setSpacing(8)
+        self._punto = QLabel("◉")
+        self._punto.setFont(QFont("Courier New", 11, QFont.Weight.Bold))
+        self._punto.setStyleSheet(f"color: {C.PRI}; background: transparent;")
+        cab.addWidget(self._punto)
+
+        self._titulo = QLabel(nombre_asistente.upper())
+        self._titulo.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
+        self._titulo.setStyleSheet(
+            f"color: {C.PRI}; background: transparent; letter-spacing: 2px;"
+        )
+        cab.addWidget(self._titulo)
+        cab.addStretch()
+
+        self._estado_lbl = QLabel("")
+        self._estado_lbl.setFont(QFont("Courier New", 8))
+        self._estado_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+        cab.addWidget(self._estado_lbl)
+        lay.addLayout(cab)
+
+        # ── entrada ─────────────────────────────────────────────────────────
+        fila = QHBoxLayout()
+        fila.setSpacing(8)
+
+        self._campo = QLineEdit()
+        self._campo.setPlaceholderText("¿Qué necesita, señor?")
+        self._campo.setFont(QFont("Segoe UI", 12))
+        self._campo.setFixedHeight(40)
+        self._campo.setStyleSheet(f"""
+            QLineEdit {{
+                background: #000d12; color: {C.TEXT};
+                border: 1px solid {C.BORDER}; border-radius: 5px;
+                padding: 4px 12px;
+            }}
+            QLineEdit:focus {{ border: 1px solid {C.PRI}; }}
+        """)
+        self._campo.returnPressed.connect(self._enviar)
+        fila.addWidget(self._campo, stretch=1)
+
+        self._micro_btn = self._boton("🎤", 40)
+        self._micro_btn.setToolTip("Dictar la pregunta")
+        self._micro_btn.clicked.connect(self.voz_pedida.emit)
+        fila.addWidget(self._micro_btn)
+
+        self._enviar_btn = self._boton("➤", 40)
+        self._enviar_btn.setToolTip("Enviar")
+        self._enviar_btn.clicked.connect(self._enviar)
+        fila.addWidget(self._enviar_btn)
+
+        lay.addLayout(fila)
+
+        # ── respuesta (oculta hasta que llegue una) ──────────────────────────
+        self._respuesta = QTextEdit()
+        self._respuesta.setReadOnly(True)
+        self._respuesta.setFont(QFont("Segoe UI", 10))
+        self._respuesta.setStyleSheet(f"""
+            QTextEdit {{
+                background: transparent; color: {C.TEXT_MED};
+                border: none; border-top: 1px solid {C.BORDER};
+                padding: 8px 2px 0 2px;
+            }}
+        """)
+        self._respuesta.hide()
+        lay.addWidget(self._respuesta, stretch=1)
+
+        pie = QLabel("Enter enviar   ·   Esc cerrar")
+        pie.setFont(QFont("Courier New", 7))
+        pie.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+        pie.setAlignment(Qt.AlignmentFlag.AlignRight)
+        lay.addWidget(pie)
+
+        self.resize(self._W, self._H_CERRADA)
+        self.hide()
+
+    # ── construcción ────────────────────────────────────────────────────────
+
+    def _pintar_marco(self, acento: str = ""):
+        borde = acento or C.BORDER_B
+        self.setStyleSheet(f"""
+            JarvisMini {{
+                background: rgba(0, 8, 14, 250);
+                border: 1px solid {borde};
+                border-radius: 10px;
+            }}
+        """)
+
+    def _boton(self, texto: str, alto: int) -> QPushButton:
+        b = QPushButton(texto)
+        b.setFixedSize(alto, alto)
+        b.setFont(QFont("Segoe UI Emoji", 12))
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent; color: {C.TEXT_MED};
+                border: 1px solid {C.BORDER}; border-radius: 5px;
+            }}
+            QPushButton:hover {{ color: {C.PRI}; border-color: {C.PRI_DIM}; }}
+        """)
+        return b
+
+    # ── uso ─────────────────────────────────────────────────────────────────
+
+    def alternar(self):
+        if self.isVisible():
+            self.cerrar()
+        else:
+            self.abrir()
+
+    def abrir(self, texto: str = ""):
+        self._respuesta.hide()
+        self._respuesta.clear()
+        self._campo.setText(texto)
+        self._centrar()
+        self.show()
+        # Ocultar el área de respuesta no encoge la ventana por sí solo: el
+        # layout mantiene el mínimo anterior hasta que se reactiva, y resize()
+        # queda recortado por ese mínimo. Reactivarlo a mano lo arregla.
+        self.layout().activate()
+        self.resize(self._W, self._H_CERRADA)
+        self.raise_()
+        self.activateWindow()
+        self._campo.setFocus()
+        self._campo.selectAll()
+
+    def cerrar(self):
+        if self._grabando:
+            self.marcar_grabando(False)
+        self.hide()
+
+    def _centrar(self):
+        pantalla = QApplication.primaryScreen().availableGeometry()
+        self.move(
+            pantalla.center().x() - self._W // 2,
+            pantalla.top() + int(pantalla.height() * 0.22),
+        )
+
+    def _enviar(self):
+        txt = self._campo.text().strip()
+        if not txt:
+            return
+        self._campo.clear()
+        self.poner_estado("pensando")
+        self.enviado.emit(txt)
+
+    def poner_nombre(self, nombre: str):
+        self._nombre = nombre
+        self._titulo.setText(nombre.upper())
+
+    def poner_estado(self, estado: str):
+        textos = {
+            "": "", "pensando": "pensando…", "grabando": "escuchando…",
+            "transcribiendo": "transcribiendo…", "hablando": "hablando…",
+        }
+        self._estado_lbl.setText(textos.get(estado, estado))
+        color = {
+            "grabando": C.RED, "pensando": C.ACC2,
+            "transcribiendo": C.ACC2, "hablando": C.GREEN,
+        }.get(estado, C.TEXT_DIM)
+        self._estado_lbl.setStyleSheet(f"color: {color}; background: transparent;")
+        self._punto.setStyleSheet(
+            f"color: {color if estado else C.PRI}; background: transparent;"
+        )
+
+    def marcar_grabando(self, activo: bool):
+        self._grabando = activo
+        self._micro_btn.setText("⏹" if activo else "🎤")
+        self.poner_estado("grabando" if activo else "")
+        self._pintar_marco(C.RED if activo else "")
+
+    def poner_texto(self, texto: str):
+        """Rellena el campo — lo usa el dictado desde el botón de micrófono."""
+        self._campo.setText(texto)
+        self._campo.setFocus()
+        self._campo.end(False)
+
+    def mostrar_respuesta(self, texto: str):
+        self._respuesta.setPlainText(texto)
+        self._respuesta.show()
+        self.poner_estado("")
+        alto = min(self._H_ABIERTA, self._H_CERRADA + 24 + len(texto) // 3)
+        self.resize(self._W, max(self._H_CERRADA, alto))
+
+    # ── eventos ─────────────────────────────────────────────────────────────
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Escape:
+            self.cerrar()
+            return
+        super().keyPressEvent(e)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._arrastre = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
+
+    def mouseMoveEvent(self, e):
+        if self._arrastre is not None and e.buttons() & Qt.MouseButton.LeftButton:
+            self.move(e.globalPosition().toPoint() - self._arrastre)
+
+    def mouseReleaseEvent(self, e):
+        self._arrastre = None
+
+
 class CapturaAtajo(QPushButton):
     """Botón que, al pulsarlo, espera una combinación de teclas y la muestra."""
 
@@ -2357,7 +2595,7 @@ class MainWindow(QMainWindow):
         self._metric_tmr.start(2000)
         self._update_metrics()
 
-        self._log_sig.connect(self._log.append_log)
+        self._log_sig.connect(self._encaminar_log)
         self._state_sig.connect(self._apply_state)
         self._content_sig.connect(self._show_content)
         self._reconfig_sig.connect(self._show_setup)
@@ -2394,6 +2632,7 @@ class MainWindow(QMainWindow):
         self._revision = None
         self._config_atajos: dict = {}
         self._atajos_overlay = None
+        self._mini = None
         self._init_escritorio()
 
     # ── Icono, bandeja y atajos globales ────────────────────────────────────
@@ -2445,6 +2684,13 @@ class MainWindow(QMainWindow):
         if cfg.get("dictation_enabled", True):
             self._init_dictado(cfg)
 
+        try:
+            self._mini = JarvisMini(self._assistant_name)
+            self._mini.enviado.connect(self._mini_envia)
+            self._mini.voz_pedida.connect(self._mini_voz)
+        except Exception as e:
+            print(f"[Mini] No disponible: {e}")
+
     # ── Dictado global ──────────────────────────────────────────────────────
 
     def _init_dictado(self, cfg: dict):
@@ -2468,6 +2714,48 @@ class MainWindow(QMainWindow):
         self._dictado.aviso.connect(lambda m: self._log.append_log(f"SYS: {m}"))
         self._dictado.precargar()
 
+    # ── JARVIS Mini ─────────────────────────────────────────────────────────
+
+    def _mini_envia(self, texto: str):
+        """Enter en el Mini: mismo camino que la entrada de la ventana grande."""
+        self._log.append_log(f"Tú: {texto}")
+        if self.on_text_command:
+            threading.Thread(
+                target=self.on_text_command, args=(texto,), daemon=True
+            ).start()
+
+    def _mini_voz(self):
+        """Botón de micrófono del Mini: dicta la pregunta en el campo.
+
+        Aquí no hay tecla mantenida que vigilar, así que el primer clic abre la
+        grabación y el segundo la cierra.
+        """
+        if not self._dictado:
+            self._log.append_log("SYS: El dictado no está disponible.")
+            return
+        if self._dictado.grabando:
+            self._dictado.detener_manual()
+            return
+        if self._dictado.iniciar_manual() and self._mini:
+            self._mini.marcar_grabando(True)
+
+    def _abrir_mini(self, con_voz: bool = False):
+        if not self._mini:
+            return
+        self._mini.abrir()
+        if con_voz:
+            self._mini_voz()
+
+    def _encaminar_log(self, texto: str):
+        """Todo va al registro; las respuestas del asistente también al Mini."""
+        self._log.append_log(texto)
+        if not (self._mini and self._mini.isVisible()):
+            return
+        prefijo = f"{self._assistant_name.lower()}:"
+        bajo = texto.lower()
+        if bajo.startswith(prefijo) or bajo.startswith("jarvis:"):
+            self._mini.mostrar_respuesta(texto.split(":", 1)[1].strip())
+
     def _on_estado_dictado(self, estado: str):
         if estado == "grabando":
             self._log.append_log("SYS: Dictado — grabando…")
@@ -2475,11 +2763,23 @@ class MainWindow(QMainWindow):
                 self._bandeja.tray.setToolTip("JARVIS — dictando…")
         elif estado == "transcribiendo":
             self._log.append_log("SYS: Dictado — transcribiendo…")
-        elif self._bandeja:
-            self._bandeja.refrescar_micro(self._muted)
+            if self._mini and self._mini.isVisible():
+                self._mini.poner_estado("transcribiendo")
+        else:
+            if estado == "error" and self._mini:
+                self._mini.marcar_grabando(False)
+            if self._bandeja:
+                self._bandeja.refrescar_micro(self._muted)
 
     def _on_texto_dictado(self, texto: str):
         from core.dictation import copiar, pegar_en_ventana_activa
+
+        # Dictado lanzado desde el botón del Mini: el texto es para su campo,
+        # no para pegarlo en otra aplicación.
+        if getattr(self._dictado, "manual", False) and self._mini:
+            self._mini.marcar_grabando(False)
+            self._mini.poner_texto(texto)
+            return
 
         modo = _read_full_config().get("dictation_after", "pegar")
         hwnd = getattr(self._dictado, "hwnd_destino", 0)
@@ -2561,7 +2861,12 @@ class MainWindow(QMainWindow):
             self._dictado.cambiar_atajo(d.get("keys", "ctrl+shift+space"))
 
     def _on_atajo_global(self, nombre: str):
-        if nombre == "interrupt":
+        if nombre == "mini_mode":
+            if self._mini:
+                self._mini.alternar()
+        elif nombre == "talk":
+            self._abrir_mini(con_voz=True)
+        elif nombre == "interrupt":
             self._do_interrupt()
         elif nombre == "dictation":
             if getattr(self, "_dictado", None):
@@ -2591,6 +2896,8 @@ class MainWindow(QMainWindow):
 
     def _salir_completamente(self):
         self._salir_de_verdad = True
+        if self._mini:
+            self._mini.cerrar()
         if self._atajos:
             self._atajos.liberar()
         if self._bandeja:
@@ -3828,6 +4135,8 @@ class MainWindow(QMainWindow):
             self._sub_lbl.setText("Asistente Personal de IA")
         self._log._ai_name_lc = self._assistant_name.lower()
         self.hud._assistant_name = display
+        if getattr(self, "_mini", None):
+            self._mini.poner_nombre(self._assistant_name)
 
         color_changed = False
         if ui_color:
@@ -3935,7 +4244,7 @@ class MainWindow(QMainWindow):
         txt = self._input.text().strip()
         if not txt: return
         self._input.clear()
-        self._log.append_log(f"You: {txt}")
+        self._log.append_log(f"Tú: {txt}")
         if self.on_text_command:
             threading.Thread(target=self.on_text_command, args=(txt,), daemon=True).start()
 

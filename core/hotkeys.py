@@ -18,14 +18,19 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-# nombre interno -> (etiqueta visible, atajo por defecto, ¿tiene efecto ya?)
+# nombre interno -> (etiqueta visible, atajo por defecto, activado de fábrica)
+#
+# «talk» viene desactivado a propósito: Ctrl+Space lo usan el conmutador de
+# idioma de Windows y el autocompletado de casi todos los editores, y
+# RegisterHotKey se lo quitaría a esas aplicaciones en todo el sistema.
+# Está listo para usarse — basta marcar la casilla en Configuración → Atajos.
 ACCIONES: dict[str, tuple[str, str, bool]] = {
     "toggle_window":     ("Mostrar / ocultar JARVIS",      "ctrl+alt+j",       True),
     "toggle_microphone": ("Activar / silenciar micrófono", "ctrl+alt+m",       True),
     "dictation":         ("Dictado (mantener pulsado)",    "ctrl+shift+space", True),
     "interrupt":         ("Cancelar respuesta",            "ctrl+alt+x",       True),
-    "talk":              ("Hablar con JARVIS",             "ctrl+space",       False),
-    "mini_mode":         ("JARVIS Mini",                   "ctrl+alt+space",   False),
+    "talk":              ("Hablar con JARVIS (Mini)",      "ctrl+space",       False),
+    "mini_mode":         ("JARVIS Mini",                   "ctrl+alt+space",   True),
 }
 
 # Equivalencia con el formato plano anterior
@@ -126,8 +131,12 @@ def etiqueta(nombre: str) -> str:
     return ACCIONES.get(nombre, (nombre, "", True))[0]
 
 
+# Acciones sin efecto todavia: se muestran en gris y no se registran.
+PENDIENTES: set[str] = set()
+
+
 def implementada(nombre: str) -> bool:
-    return ACCIONES.get(nombre, ("", "", False))[2]
+    return nombre in ACCIONES and nombre not in PENDIENTES
 
 
 def bonita(teclas: str) -> str:
