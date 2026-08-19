@@ -22,7 +22,8 @@ GENERACIONES = [
     ("IV",  "DESKTOP",     "0.8.0"),
     ("V",   "SHORTCUTS",   "0.9.0"),
     ("VI",  "DICTATION",   "0.9.5"),
-    ("VII", "AUTONOMOUS",  "1.0.0"),
+    ("VII",  "AUTONOMOUS",  "1.0.0"),
+    ("VIII", "WORKSPACE",   "1.1.0"),
 ]
 
 MARK, NOMBRE_CLAVE, _ = GENERACIONES[-1]

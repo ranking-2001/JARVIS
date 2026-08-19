@@ -9,6 +9,34 @@ los números Mark pertenecen a los trajes, no a JARVIS.
 
 ---
 
+## [1.1.0] — MARK VIII · WORKSPACE — 2026-08-19
+
+### Añadido
+
+- **Panel de conversación** separado del registro técnico. Lo hablado se
+  muestra en tipografía de lectura, con el hablante y la hora diferenciados;
+  el registro se queda con la traza de máquina — `SYS`, `ERR`, herramientas.
+- Al primer mensaje el orbe cede sitio y el centro pasa a ser el espacio de
+  trabajo, en vez de un radar decorativo ocupando media pantalla.
+- **VRAM** en el monitor del sistema, leída por NVML reaprovechando la DLL que
+  ya se cargaba para el uso de GPU. Es el límite que de verdad frena cuando se
+  ejecutan modelos en local, más informativo que el porcentaje de uso.
+- Botón para limpiar la conversación.
+
+### Cambiado
+
+- El reparto ocurre dentro de `write_log()`, así que ni `main.py` ni los veinte
+  módulos de acciones necesitaron cambio alguno.
+- «REGISTRO DE ACTIVIDAD» pasa a llamarse «REGISTRO TÉCNICO», que es lo que es.
+
+### Corregido
+
+- Las etiquetas de hablante aparecían pegadas al final del mensaje anterior:
+  `insertHtml()` fusiona los `<div>` con el bloque previo. El documento se
+  repinta entero en cada mensaje.
+
+---
+
 ## [1.0.0] — MARK VII · AUTONOMOUS — 2026-08-19
 
 Primera versión pública.

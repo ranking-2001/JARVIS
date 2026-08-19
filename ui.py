@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import json
 import math
 import os
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 import psutil
@@ -25,7 +27,7 @@ from PyQt6.QtCore import (
 from PyQt6.QtGui import (
     QBrush, QColor, QConicalGradient, QDragEnterEvent, QDropEvent, QFont,
     QFontDatabase, QKeySequence, QLinearGradient, QPainter, QPainterPath,
-    QPen, QPixmap, QRadialGradient, QShortcut,
+    QPen, QPixmap, QRadialGradient, QShortcut, QTextCursor,
 )
 from PyQt6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
@@ -214,12 +216,52 @@ def _nvml_gpu_windows() -> float:
         return -1.0
 
 
+def _nvml_vram_windows() -> tuple[float, float]:
+    """(usada_MB, total_MB) de la primera GPU NVIDIA. (-1, -1) si no hay.
+
+    Reaprovecha la DLL que ya carga _nvml_gpu_windows: la VRAM interesa mas
+    que el porcentaje de uso cuando corres modelos locales, porque es el
+    limite que de verdad te frena.
+    """
+    global _nvml_lib, _nvml_ok
+    if _nvml_ok is False:
+        return -1.0, -1.0
+    try:
+        import ctypes
+
+        class _Mem(ctypes.Structure):
+            _fields_ = [("total", ctypes.c_ulonglong),
+                        ("free",  ctypes.c_ulonglong),
+                        ("used",  ctypes.c_ulonglong)]
+
+        if _nvml_lib is None:
+            _nvml_gpu_windows()          # fuerza la carga y la inicializacion
+        if _nvml_lib is None:
+            import pynvml  # type: ignore
+
+            h = pynvml.nvmlDeviceGetHandleByIndex(0)
+            m = pynvml.nvmlDeviceGetMemoryInfo(h)
+            return m.used / 1048576.0, m.total / 1048576.0
+
+        dev = ctypes.c_void_p()
+        _nvml_lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(dev))
+        mem = _Mem()
+        _nvml_lib.nvmlDeviceGetMemoryInfo(dev, ctypes.byref(mem))
+        if mem.total == 0:
+            return -1.0, -1.0
+        return mem.used / 1048576.0, mem.total / 1048576.0
+    except Exception:
+        return -1.0, -1.0
+
+
 class _SysMetrics:
     def __init__(self):
         self.cpu  = 0.0
         self.mem  = 0.0
         self.net  = 0.0   
-        self.gpu  = -1.0  
+        self.gpu  = -1.0
+        self.vram_usada = -1.0
+        self.vram_total = -1.0  
         self.tmp  = -1.0  
         self._lock = threading.Lock()
         self._last_net = psutil.net_io_counters()
@@ -253,6 +295,7 @@ class _SysMetrics:
         self._last_net_t = now
 
         gpu = self._get_gpu()
+        vram_u, vram_t = self._get_vram()
 
         tmp = self._get_temp()
 
@@ -261,7 +304,20 @@ class _SysMetrics:
             self.mem = mem
             self.net = net
             self.gpu = gpu
+            self.vram_usada, self.vram_total = vram_u, vram_t
             self.tmp = tmp
+
+    def _get_vram(self) -> tuple[float, float]:
+        if _OS == "Windows":
+            return _nvml_vram_windows()
+        try:
+            import pynvml  # type: ignore
+
+            h = pynvml.nvmlDeviceGetHandleByIndex(0)
+            m = pynvml.nvmlDeviceGetMemoryInfo(h)
+            return m.used / 1048576.0, m.total / 1048576.0
+        except Exception:
+            return -1.0, -1.0
 
     def _get_gpu(self) -> float:
         # pynvml — subprocess-free, works on all platforms if installed
@@ -331,6 +387,8 @@ class _SysMetrics:
                 "mem": self.mem,
                 "net": self.net,
                 "gpu": self.gpu,
+                "vram_usada": self.vram_usada,
+                "vram_total": self.vram_total,
                 "tmp": self.tmp,
             }
 
@@ -1822,6 +1880,136 @@ class RemoteKeyOverlay(QWidget):
         self.closed.emit()
 
 
+class ConversacionPanel(QWidget):
+    """La conversación, separada del registro técnico.
+
+    El registro mezclaba `Tú:`, `JARVIS:`, `SYS:`, `ERR:` y la traza de las
+    herramientas en un mismo hilo monoespaciado. Son dos cosas distintas: esto
+    es lo que os habéis dicho, en tipografía de lectura; el registro se queda
+    con la traza de máquina.
+    """
+
+    _MAX_MENSAJES = 200
+
+    def __init__(self, nombre_asistente: str = "JARVIS", parent=None):
+        super().__init__(parent)
+        self._nombre = nombre_asistente
+        self._n = 0
+        self._mensajes: list[tuple[str, str, str]] = []   # (quien, texto, hora)
+
+        self.setObjectName("ConversacionPanel")
+        self.setStyleSheet(f"""
+            QWidget#ConversacionPanel {{
+                background: {C.PANEL};
+                border-top: 1px solid {C.BORDER_B};
+            }}
+        """)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 8, 14, 10)
+        lay.setSpacing(6)
+
+        hdr = QHBoxLayout(); hdr.setSpacing(6)
+        punto = QLabel("◈")
+        punto.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
+        punto.setStyleSheet(f"color: {C.PRI}; background: transparent;")
+        hdr.addWidget(punto)
+
+        t = QLabel("CONVERSACIÓN")
+        t.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+        t.setStyleSheet(f"color: {C.PRI}; background: transparent; letter-spacing: 1px;")
+        hdr.addWidget(t)
+        hdr.addStretch()
+
+        limpiar = QPushButton("LIMPIAR  ✕")
+        limpiar.setFont(QFont("Courier New", 7))
+        limpiar.setFixedHeight(18)
+        limpiar.setCursor(Qt.CursorShape.PointingHandCursor)
+        limpiar.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent; color: {C.TEXT_DIM};
+                border: 1px solid {C.BORDER}; border-radius: 2px; padding: 0 5px;
+            }}
+            QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
+        """)
+        limpiar.clicked.connect(self.limpiar)
+        hdr.addWidget(limpiar)
+        lay.addLayout(hdr)
+
+        self._vista = QTextEdit()
+        self._vista.setReadOnly(True)
+        self._vista.setFrameShape(QFrame.Shape.NoFrame)
+        self._vista.setStyleSheet(f"""
+            QTextEdit {{
+                background: transparent; color: {C.TEXT};
+                border: none; padding: 0;
+            }}
+            QScrollBar:vertical {{
+                background: transparent; width: 6px; margin: 0;
+            }}
+            QScrollBar::handle:vertical {{
+                background: {C.BORDER_B}; border-radius: 3px; min-height: 20px;
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+        """)
+        lay.addWidget(self._vista, stretch=1)
+        self.hide()
+
+    # ── uso ─────────────────────────────────────────────────────────────────
+
+    def poner_nombre(self, nombre: str):
+        self._nombre = nombre
+
+    def limpiar(self):
+        self._mensajes.clear()
+        self._vista.clear()
+        self._n = 0
+        self.hide()
+
+    def anadir(self, quien: str, texto: str):
+        """quien: 'tu' | 'ia'."""
+        texto = (texto or "").strip()
+        if not texto:
+            return
+
+        self._mensajes.append((quien, texto, datetime.now().strftime("%H:%M")))
+        if len(self._mensajes) > self._MAX_MENSAJES:
+            del self._mensajes[:-self._MAX_MENSAJES // 2]
+        self._n = len(self._mensajes)
+
+        # Se repinta el documento entero en vez de ir insertando trozos:
+        # insertHtml() fusiona los <div> con el bloque anterior y las etiquetas
+        # de hablante acababan pegadas al final del mensaje de antes.
+        self._vista.setHtml(self._render())
+
+        if not self.isVisible():
+            self.show()
+        barra = self._vista.verticalScrollBar()
+        barra.setValue(barra.maximum())
+
+    def _render(self) -> str:
+        partes = []
+        for quien, texto, hora in self._mensajes:
+            if quien == "tu":
+                etiqueta, color = "TÚ", C.GREEN
+            else:
+                etiqueta, color = self._nombre.upper(), C.PRI
+            cuerpo = html.escape(texto).replace("\n", "<br>")
+            partes.append(
+                f'<p style="margin: 0 0 3px 0; font-family: Courier New, monospace; '
+                f'font-size: 8pt; font-weight: bold; color: {color}; letter-spacing: 1px;">'
+                f'{html.escape(etiqueta)}'
+                f'<span style="color: {C.TEXT_DIM}; font-weight: normal;">  ·  {hora}</span>'
+                f'</p>'
+                f'<p style="margin: 0 0 16px 0; font-family: Segoe UI, Arial, sans-serif; '
+                f'font-size: 10.5pt; color: {C.TEXT}; line-height: 145%;">{cuerpo}</p>'
+            )
+        return "".join(partes)
+
+    def cuantos(self) -> int:
+        return self._n
+
+
 class JarvisMini(QWidget):
     """Ventana rápida tipo Spotlight — preguntar sin abrir toda la interfaz.
 
@@ -2567,7 +2755,10 @@ class MainWindow(QMainWindow):
                 background: {C.PRI_DIM};
             }}
         """)
+        self._conversacion = ConversacionPanel(_display)
+
         self._center_split.addWidget(self._hud_cam_stack)
+        self._center_split.addWidget(self._conversacion)
         self._center_split.addWidget(self._content_panel)
         self._center_split.setStretchFactor(0, 3)
         self._center_split.setStretchFactor(1, 1)
@@ -2749,14 +2940,38 @@ class MainWindow(QMainWindow):
             self._mini_voz()
 
     def _encaminar_log(self, texto: str):
-        """Todo va al registro; las respuestas del asistente también al Mini."""
-        self._log.append_log(texto)
-        if not (self._mini and self._mini.isVisible()):
-            return
-        prefijo = f"{self._assistant_name.lower()}:"
+        """Reparte cada línea: conversación a su panel, lo demás al registro.
+
+        El motor sigue llamando a write_log() para todo, así que ni main.py ni
+        los veinte módulos de acciones se enteran de esta separación.
+        """
         bajo = texto.lower()
-        if bajo.startswith(prefijo) or bajo.startswith("jarvis:"):
-            self._mini.mostrar_respuesta(texto.split(":", 1)[1].strip())
+        prefijo_ia = f"{self._assistant_name.lower()}:"
+
+        if bajo.startswith("tú:") or bajo.startswith("you:"):
+            self._conversacion.anadir("tu", texto.split(":", 1)[1])
+            self._ajustar_centro()
+            return
+
+        if bajo.startswith(prefijo_ia) or bajo.startswith("jarvis:"):
+            cuerpo = texto.split(":", 1)[1]
+            self._conversacion.anadir("ia", cuerpo)
+            self._ajustar_centro()
+            if self._mini and self._mini.isVisible():
+                self._mini.mostrar_respuesta(cuerpo.strip())
+            return
+
+        # Traza técnica: SYS, ERR, NET, [Code], [Buscar:…], herramientas
+        self._log.append_log(texto)
+
+    def _ajustar_centro(self):
+        """Al primer mensaje el orbe cede sitio: el centro pasa a ser el espacio
+        de trabajo en vez de un salvapantallas caro."""
+        if getattr(self, "_centro_repartido", False):
+            return
+        self._centro_repartido = True
+        alto = max(self._center_split.height(), 400)
+        self._center_split.setSizes([int(alto * 0.42), int(alto * 0.58), 0])
 
     def _on_estado_dictado(self, estado: str):
         if estado == "grabando":
@@ -3414,6 +3629,15 @@ class MainWindow(QMainWindow):
         else:
             self._bar_gpu.set_value(0, "N/A")
 
+        # VRAM — el limite real cuando corres modelos en local
+        vu, vt = snap.get("vram_usada", -1.0), snap.get("vram_total", -1.0)
+        if vu >= 0 and vt > 0:
+            self._bar_vram.set_value(
+                min(100, vu / vt * 100), f"{vu/1024:.1f}/{vt/1024:.1f}G"
+            )
+        else:
+            self._bar_vram.set_value(0, "N/A")
+
         # TMP
         tmp = snap["tmp"]
         if tmp >= 0:
@@ -3526,10 +3750,11 @@ class MainWindow(QMainWindow):
         self._bar_mem = MetricBar("MEM", C.ACC2)
         self._bar_net = MetricBar("NET", C.GREEN)
         self._bar_gpu = MetricBar("GPU", C.ACC)
+        self._bar_vram = MetricBar("VRAM", "#a855f7")
         self._bar_tmp = MetricBar("TMP", "#ff6688")
 
         for bar in [self._bar_cpu, self._bar_mem, self._bar_net,
-                    self._bar_gpu, self._bar_tmp]:
+                    self._bar_gpu, self._bar_vram, self._bar_tmp]:
             lay.addWidget(bar)
 
         lay.addSpacing(4)
@@ -3592,7 +3817,7 @@ class MainWindow(QMainWindow):
             l.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
             return l
 
-        lay.addWidget(_sec("REGISTRO DE ACTIVIDAD"))
+        lay.addWidget(_sec("REGISTRO TÉCNICO"))
         self._log = LogWidget()
         lay.addWidget(self._log, stretch=1)
 
@@ -4139,6 +4364,8 @@ class MainWindow(QMainWindow):
         self.hud._assistant_name = display
         if getattr(self, "_mini", None):
             self._mini.poner_nombre(self._assistant_name)
+        if getattr(self, "_conversacion", None):
+            self._conversacion.poner_nombre(self._assistant_name)
 
         color_changed = False
         if ui_color:

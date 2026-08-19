@@ -2,14 +2,14 @@
 
 # J.A.R.V.I.S.
 
-### MARK VII · AUTONOMOUS
+### MARK VIII · WORKSPACE
 
 **Just A Rather Very Intelligent System**
 
 *Asistente de voz para Windows, en español, con audio nativo en tiempo real.*
 
-[![Versión](https://img.shields.io/badge/versión-1.0.0-00d4ff?style=for-the-badge)](CHANGELOG.md)
-[![Generación](https://img.shields.io/badge/MARK-VII-1f6feb?style=for-the-badge)](#-generaciones)
+[![Versión](https://img.shields.io/badge/versión-1.1.0-00d4ff?style=for-the-badge)](CHANGELOG.md)
+[![Generación](https://img.shields.io/badge/MARK-VIII-1f6feb?style=for-the-badge)](#-generaciones)
 [![Python](https://img.shields.io/badge/python-3.11%20|%203.12-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org)
 [![Windows](https://img.shields.io/badge/windows-10%20|%2011-0078d4?style=for-the-badge&logo=windows&logoColor=white)](#requisitos)
 [![Licencia](https://img.shields.io/badge/licencia-CC%20BY--NC%204.0-ffcc00?style=for-the-badge)](LICENSE)
@@ -45,6 +45,7 @@ Habla español de forma nativa: personalidad, interfaz, informes y avisos. Se di
 | 🌅 **Informe matutino** | Al arrancar: saluda, da la hora, recuerda lo de ayer y trae titulares |
 | 🔔 **Proactividad** | Consciente de la hora y de tus proyectos, con rotación para no repetirse |
 | 👁️ **Visión** | Captura de pantalla y webcam analizadas en la misma sesión |
+| 💬 **Conversación aparte** | Lo hablado en tipografía de lectura; la traza técnica en su propio registro |
 
 ### Escritorio
 
@@ -65,7 +66,7 @@ Habla español de forma nativa: personalidad, interfaz, informes y avisos. Se di
 | 💻 **Código** | Revisión, depuración y generación |
 | 🌐 **Navegador** | Abre URLs, navega y controla pestañas por voz |
 | ⏰ **Recordatorios** | Notificaciones programadas del propio Windows |
-| 📊 **Monitorización** | CPU, RAM, GPU y temperatura, con avisos hablados |
+| 📊 **Monitorización** | CPU, RAM, GPU, **VRAM** y temperatura, con avisos hablados |
 | 📱 **Panel remoto** | Control desde el móvil emparejando por código QR |
 
 ---
@@ -98,7 +99,8 @@ Los números **MARK** son un homenaje a las armaduras de Iron Man, no una nomenc
 | **MARK IV** | `0.8.0` | DESKTOP | Bandeja del sistema e icono propio |
 | **MARK V** | `0.9.0` | SHORTCUTS | Atajos globales configurables |
 | **MARK VI** | `0.9.5` | DICTATION | Dictado global con pegado automático |
-| **MARK VII** | `1.0.0` | **AUTONOMOUS** | **JARVIS Mini · versión actual** |
+| **MARK VII** | `1.0.0` | AUTONOMOUS | JARVIS Mini |
+| **MARK VIII** | `1.1.0` | **WORKSPACE** | **Conversación separada · VRAM · versión actual** |
 
 Los siguientes hitos reservan sus nombres: **MARK L · NANOTECH** para una reescritura profunda de la arquitectura, y **MARK LXXXV · ENDGAME** para el día en que esto haga todo lo que promete.
 
@@ -241,6 +243,7 @@ JARVIS/
 ## 🧪 Pruebas
 
 ```bash
+python test_conversacion.py # 7 comprobaciones — panel y reparto del registro
 python test_atajos.py       # 9 comprobaciones — esquema, migración, conflictos
 python test_mini.py         # 7 comprobaciones — JARVIS Mini
 python test_dictado.py      # 5 comprobaciones — dictado y portapapeles
@@ -257,8 +260,10 @@ Las pruebas de dictado **nunca envían un `Ctrl+V` real** — sustituyen esa fun
 - [ ] Cifrado de la clave API con DPAPI de Windows
 - [ ] Inicio con Windows configurable
 - [ ] Historial de comandos y transcripciones
-- [ ] Rediseño de la interfaz: conversación separada del registro técnico
-- [ ] Monitor de VRAM y modelo activo
+- [x] Conversación separada del registro técnico
+- [x] Monitor de VRAM
+- [ ] Barra lateral con navegación real
+- [ ] Paneles colapsables y redimensionables
 - [ ] Instalador `.exe` y publicación en GitHub Releases
 
 ---
@@ -294,6 +299,6 @@ Consulta [LICENSE](LICENSE) y [NOTICE.md](NOTICE.md).
 
 *«I am Iron Man.»*
 
-**JARVIS MARK VII · AUTONOMOUS**
+**JARVIS MARK VIII · WORKSPACE**
 
 </div>
