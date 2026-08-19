@@ -208,6 +208,10 @@ class Dictado(QObject):
         self._vigilante.setInterval(30)
         self._vigilante.timeout.connect(self._comprobar_soltada)
 
+    def cambiar_atajo(self, atajo: str) -> None:
+        """Actualiza las teclas que se vigilan al soltar. Sin reiniciar nada."""
+        self._vks = _vk_de_atajo(atajo)
+
     # ── carga perezosa del modelo ───────────────────────────────────────────
 
     def precargar(self) -> None:

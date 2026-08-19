@@ -184,6 +184,7 @@ class BandejaJarvis(QObject):
         al_alternar_micro: Callable[[], None],
         al_abrir_config: Callable[[], None],
         al_salir: Callable[[], None],
+        al_abrir_atajos: Callable[[], None] | None = None,
         parent=None,
     ):
         super().__init__(parent)
@@ -209,6 +210,11 @@ class BandejaJarvis(QObject):
         acc_cfg = QAction("Configuración", menu)
         acc_cfg.triggered.connect(al_abrir_config)
         menu.addAction(acc_cfg)
+
+        if al_abrir_atajos is not None:
+            acc_atajos = QAction("Atajos de teclado", menu)
+            acc_atajos.triggered.connect(al_abrir_atajos)
+            menu.addAction(acc_atajos)
 
         menu.addSeparator()
 

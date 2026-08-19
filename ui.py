@@ -30,7 +30,7 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QPushButton, QScrollArea, QSizePolicy, QSplitter,
-    QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar,
+    QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QCheckBox,
 )
 
 def _base_dir() -> Path:
@@ -1389,6 +1389,20 @@ class CustomizeOverlay(QWidget):
         lay.addWidget(self._hex_input)
 
         lay.addSpacing(6)
+        self.atajos_btn = QPushButton("⌨  ATAJOS DE TECLADO")
+        self.atajos_btn.setFixedHeight(28)
+        self.atajos_btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+        self.atajos_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.atajos_btn.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent; color: {C.TEXT_MED};
+                border: 1px solid {C.BORDER}; border-radius: 3px;
+            }}
+            QPushButton:hover {{ color: {C.PRI}; border-color: {C.BORDER_B}; }}
+        """)
+        lay.addWidget(self.atajos_btn)
+
+        lay.addSpacing(4)
         btn_row = QHBoxLayout(); btn_row.setSpacing(8)
 
         save_btn = QPushButton("▸  APLICAR CAMBIOS")
@@ -1806,6 +1820,283 @@ class RemoteKeyOverlay(QWidget):
         self.closed.emit()
 
 
+class CapturaAtajo(QPushButton):
+    """Botón que, al pulsarlo, espera una combinación de teclas y la muestra."""
+
+    capturado = pyqtSignal(str)
+
+    _MODIFICADORES_QT = {
+        Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_Shift,
+        Qt.Key.Key_Meta, Qt.Key.Key_AltGr, Qt.Key.Key_CapsLock,
+    }
+    _ESPECIALES = {
+        Qt.Key.Key_Space: "space", Qt.Key.Key_Tab: "tab",
+        Qt.Key.Key_Return: "enter", Qt.Key.Key_Enter: "enter",
+        Qt.Key.Key_Insert: "insert", Qt.Key.Key_Delete: "delete",
+    }
+
+    def __init__(self, teclas: str = "", parent=None):
+        super().__init__(parent)
+        self._teclas = teclas
+        self._capturando = False
+        self.setFixedHeight(28)
+        self.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.clicked.connect(self._empezar)
+        self._pintar()
+
+    def teclas(self) -> str:
+        return self._teclas
+
+    def poner(self, teclas: str):
+        self._teclas = teclas
+        self._pintar()
+
+    def _pintar(self, aviso: str = ""):
+        from core.hotkeys import bonita
+
+        if self._capturando:
+            self.setText("Presiona la combinación…")
+            col, bor = C.ACC2, C.ACC2
+        elif aviso:
+            self.setText(aviso)
+            col, bor = C.ACC2, C.ACC2
+        else:
+            self.setText(bonita(self._teclas))
+            col, bor = C.TEXT, C.BORDER
+        self.setStyleSheet(
+            f"QPushButton {{ background: #000d12; color: {col}; "
+            f"border: 1px solid {bor}; border-radius: 3px; padding: 2px 8px; }}"
+            f"QPushButton:hover {{ border-color: {C.BORDER_B}; }}"
+        )
+
+    def _empezar(self):
+        if self._capturando:
+            return
+        self._capturando = True
+        self._pintar()
+        self.grabKeyboard()
+
+    def _terminar(self):
+        self._capturando = False
+        self.releaseKeyboard()
+
+    def keyPressEvent(self, e):
+        if not self._capturando:
+            return super().keyPressEvent(e)
+
+        tecla = Qt.Key(e.key())
+        if tecla == Qt.Key.Key_Escape:
+            self._terminar()
+            self._pintar()
+            return
+        if tecla in self._MODIFICADORES_QT:
+            return  # aún esperando la tecla principal
+
+        mods = e.modifiers()
+        partes = []
+        if mods & Qt.KeyboardModifier.ControlModifier:
+            partes.append("ctrl")
+        if mods & Qt.KeyboardModifier.AltModifier:
+            partes.append("alt")
+        if mods & Qt.KeyboardModifier.ShiftModifier:
+            partes.append("shift")
+        if mods & Qt.KeyboardModifier.MetaModifier:
+            partes.append("win")
+
+        if not partes:
+            # Regla dura: una tecla suelta a nivel global te la quita en todo Windows
+            self._terminar()
+            self._pintar("Hace falta Ctrl, Alt, Shift o Win")
+            QTimer.singleShot(1800, self._pintar)
+            return
+
+        if tecla in self._ESPECIALES:
+            principal = self._ESPECIALES[tecla]
+        elif Qt.Key.Key_F1 <= tecla <= Qt.Key.Key_F12:
+            principal = f"f{tecla - Qt.Key.Key_F1 + 1}"
+        else:
+            txt = e.text().strip()
+            if len(txt) == 1 and (txt.isalpha() or txt.isdigit()):
+                principal = txt.lower()
+            elif Qt.Key.Key_A <= tecla <= Qt.Key.Key_Z:
+                principal = chr(int(tecla)).lower()
+            elif Qt.Key.Key_0 <= tecla <= Qt.Key.Key_9:
+                principal = chr(int(tecla))
+            else:
+                self._terminar()
+                self._pintar("Tecla no admitida")
+                QTimer.singleShot(1800, self._pintar)
+                return
+
+        self._teclas = "+".join(partes + [principal])
+        self._terminar()
+        self._pintar()
+        self.capturado.emit(self._teclas)
+
+
+class AtajosOverlay(QWidget):
+    """Configuración → Atajos de teclado."""
+
+    guardado = pyqtSignal(dict)
+    _OW, _OH = 470, 560
+
+    def __init__(self, atajos: dict, parent=None):
+        super().__init__(parent)
+        from core.hotkeys import ACCIONES, etiqueta, implementada
+
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(f"""
+            AtajosOverlay {{
+                background: rgba(0, 6, 10, 248);
+                border: 1px solid {C.BORDER_B};
+                border-radius: 6px;
+            }}
+        """)
+
+        self._atajos = {k: dict(v) for k, v in atajos.items()}
+        self._filas: dict[str, tuple] = {}
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 16, 22, 16)
+        lay.setSpacing(6)
+
+        t = QLabel("⌨  ATAJOS DE TECLADO")
+        t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        t.setFont(QFont("Courier New", 12, QFont.Weight.Bold))
+        t.setStyleSheet(f"color: {C.PRI}; background: transparent;")
+        lay.addWidget(t)
+
+        sub = QLabel("Funcionan con JARVIS minimizado o en la bandeja")
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sub.setFont(QFont("Courier New", 8))
+        sub.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+        lay.addWidget(sub)
+
+        sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
+        sep.setStyleSheet(f"color: {C.BORDER}; margin: 4px 0;")
+        lay.addWidget(sep)
+
+        for nombre in ACCIONES:
+            datos = self._atajos.get(nombre, {})
+            listo = implementada(nombre)
+
+            fila = QVBoxLayout(); fila.setSpacing(2)
+
+            cab = QHBoxLayout()
+            et = QLabel(etiqueta(nombre) + ("" if listo else "   (pendiente)"))
+            et.setFont(QFont("Courier New", 8))
+            et.setStyleSheet(
+                f"color: {C.TEXT_MED if listo else C.TEXT_DIM}; background: transparent;"
+            )
+            cab.addWidget(et)
+            cab.addStretch()
+
+            chk = QCheckBox("activo")
+            chk.setChecked(bool(datos.get("enabled", True)) and listo)
+            chk.setEnabled(listo)
+            chk.setFont(QFont("Courier New", 7))
+            chk.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+            chk.stateChanged.connect(lambda _, n=nombre: self._cambio(n))
+            cab.addWidget(chk)
+            fila.addLayout(cab)
+
+            cap = CapturaAtajo(datos.get("keys", ""))
+            cap.setEnabled(listo)
+            cap.capturado.connect(lambda _, n=nombre: self._cambio(n))
+            fila.addWidget(cap)
+
+            lay.addLayout(fila)
+            self._filas[nombre] = (cap, chk)
+
+        self._aviso = QLabel("")
+        self._aviso.setWordWrap(True)
+        self._aviso.setFont(QFont("Courier New", 8))
+        self._aviso.setStyleSheet(f"color: {C.ACC2}; background: transparent;")
+        lay.addWidget(self._aviso)
+
+        lay.addStretch()
+
+        def _boton(texto, color, borde, alto=32):
+            b = QPushButton(texto)
+            b.setFixedHeight(alto)
+            b.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setStyleSheet(
+                f"QPushButton {{ background: transparent; color: {color}; "
+                f"border: 1px solid {borde}; border-radius: 3px; }}"
+                f"QPushButton:hover {{ background: {C.PRI_GHO}; }}"
+            )
+            return b
+
+        b_reset = _boton("RESTAURAR PREDETERMINADOS", C.TEXT_MED, C.BORDER, 28)
+        b_reset.clicked.connect(self._restaurar)
+        lay.addWidget(b_reset)
+
+        pie = QHBoxLayout(); pie.setSpacing(8)
+        self._b_guardar = _boton("▸  GUARDAR", C.PRI, C.PRI_DIM)
+        self._b_guardar.clicked.connect(self._guardar)
+        pie.addWidget(self._b_guardar)
+        b_cerrar = _boton("CANCELAR", C.TEXT_MED, C.BORDER)
+        b_cerrar.clicked.connect(self.hide)
+        pie.addWidget(b_cerrar)
+        lay.addLayout(pie)
+
+        self._revisar()
+
+    def _cambio(self, _nombre: str):
+        self._recoger()
+        self._revisar()
+
+    def _recoger(self):
+        for nombre, (cap, chk) in self._filas.items():
+            self._atajos.setdefault(nombre, {})
+            self._atajos[nombre]["keys"] = cap.teclas()
+            self._atajos[nombre]["enabled"] = chk.isChecked()
+
+    def _revisar(self):
+        from core.hotkeys import conflictos, etiqueta
+
+        choques = conflictos(self._atajos)
+        if choques:
+            lineas = [
+                f"⚠  {etiqueta(n)} choca con {etiqueta(otro)}"
+                for n, otro in choques.items()
+            ]
+            self._aviso.setText("\n".join(lineas))
+            self._b_guardar.setEnabled(False)
+        else:
+            self._aviso.setText("")
+            self._b_guardar.setEnabled(True)
+
+    def _restaurar(self):
+        from core.hotkeys import por_defecto
+
+        self._atajos = por_defecto()
+        for nombre, (cap, chk) in self._filas.items():
+            datos = self._atajos.get(nombre, {})
+            cap.poner(datos.get("keys", ""))
+            chk.setChecked(bool(datos.get("enabled", True)) and cap.isEnabled())
+        self._revisar()
+
+    def mostrar_fallos(self, fallidos: dict[str, str]):
+        """Combinaciones que Windows no dejó registrar (otra app las tiene)."""
+        from core.hotkeys import bonita, etiqueta
+
+        if not fallidos:
+            return
+        lineas = [
+            f"⚠  {bonita(teclas)} está ocupada en Windows — {etiqueta(n)} sin atajo"
+            for n, teclas in fallidos.items()
+        ]
+        self._aviso.setText("\n".join(lineas))
+
+    def _guardar(self):
+        self._recoger()
+        self.guardado.emit({k: dict(v) for k, v in self._atajos.items()})
+
+
 class RevisionDictado(QWidget):
     """Ventana flotante con la transcripción antes de pegarla.
 
@@ -2101,6 +2392,8 @@ class MainWindow(QMainWindow):
         self._atajos   = None
         self._dictado  = None
         self._revision = None
+        self._config_atajos: dict = {}
+        self._atajos_overlay = None
         self._init_escritorio()
 
     # ── Icono, bandeja y atajos globales ────────────────────────────────────
@@ -2126,22 +2419,26 @@ class MainWindow(QMainWindow):
                     al_alternar_micro=self._toggle_mute,
                     al_abrir_config=self._abrir_config_desde_bandeja,
                     al_salir=self._salir_completamente,
+                    al_abrir_atajos=self._abrir_atajos_desde_bandeja,
                     parent=self,
                 )
             except Exception as e:
                 print(f"[Bandeja] No se pudo crear: {e}")
 
-        atajos = {
-            "micro":   cfg.get("hotkey_mute", "ctrl+alt+m"),
-            "ventana": cfg.get("hotkey_window", "ctrl+alt+j"),
-            "dictado": cfg.get("hotkey_dictation", "ctrl+shift+space"),
-        }
+        from core import hotkeys as hk
+
+        self._config_atajos = hk.cargar(cfg)
+        if hk.necesita_migracion(cfg):
+            # Pasa las claves planas antiguas a la seccion `hotkeys` y las borra
+            try:
+                hk.guardar(API_FILE, self._config_atajos)
+            except Exception as e:
+                print(f"[Atajos] No se pudo migrar la configuración: {e}")
+
         try:
             self._atajos = AtajosGlobales(self)
             self._atajos.disparado.connect(self._on_atajo_global)
-            for nombre, combo in atajos.items():
-                if not self._atajos.registrar(nombre, combo):
-                    print(f"[Atajos] No se pudo registrar {combo} ({nombre})")
+            self._registrar_atajos()
         except Exception as e:
             print(f"[Atajos] Deshabilitados: {e}")
 
@@ -2159,7 +2456,8 @@ class MainWindow(QMainWindow):
 
         self._revision = RevisionDictado()
         self._dictado = Dictado(
-            atajo=cfg.get("hotkey_dictation", "ctrl+shift+space"),
+            atajo=(self._config_atajos.get("dictation", {})
+                   .get("keys", "ctrl+shift+space")),
             modelo=cfg.get("stt_model", "base"),
             estilo_fn=lambda: _read_full_config().get("dictation_style", "limpio"),
             api_key_fn=lambda: _read_full_config().get("gemini_api_key", ""),
@@ -2199,19 +2497,89 @@ class MainWindow(QMainWindow):
         else:
             pegar_en_ventana_activa(texto, hwnd=hwnd)
 
+    def _registrar_atajos(self) -> dict[str, str]:
+        """(Re)registra los atajos activos. Devuelve los que Windows rechazó.
+
+        Un rechazo casi siempre significa que otra aplicación ya se quedó con
+        esa combinación — es la única forma fiable de detectarlo.
+        """
+        from core import hotkeys as hk
+
+        if not self._atajos:
+            return {}
+        self._atajos.liberar()
+
+        fallidos: dict[str, str] = {}
+        for nombre, datos in (self._config_atajos or {}).items():
+            if not datos.get("enabled", True) or not hk.implementada(nombre):
+                continue
+            teclas = datos.get("keys", "")
+            if not self._atajos.registrar(nombre, teclas):
+                fallidos[nombre] = teclas
+                print(f"[Atajos] Windows rechazó {teclas} ({nombre})")
+        return fallidos
+
+    def _open_atajos(self):
+        from core import hotkeys as hk
+
+        if self._atajos_overlay:
+            self._atajos_overlay.hide()
+        cw = self.centralWidget()
+        ov = AtajosOverlay(self._config_atajos or hk.por_defecto(), parent=cw)
+        ow = AtajosOverlay._OW
+        oh = min(AtajosOverlay._OH, cw.height() - 16)
+        ov.setGeometry((cw.width() - ow) // 2, (cw.height() - oh) // 2, ow, oh)
+        ov.guardado.connect(self._guardar_atajos)
+        ov.show()
+        self._atajos_overlay = ov
+
+    def _guardar_atajos(self, atajos: dict):
+        from core import hotkeys as hk
+
+        self._config_atajos = atajos
+        try:
+            hk.guardar(API_FILE, atajos)
+        except Exception as e:
+            self._log.append_log(f"ERR: No se pudieron guardar los atajos — {e}")
+            return
+
+        fallidos = self._registrar_atajos()   # se aplica sin reiniciar
+        if fallidos and self._atajos_overlay:
+            self._atajos_overlay.mostrar_fallos(fallidos)
+            for nombre, teclas in fallidos.items():
+                self._log.append_log(
+                    f"SYS: {hk.bonita(teclas)} está ocupada en Windows "
+                    f"— {hk.etiqueta(nombre)} se queda sin atajo."
+                )
+        else:
+            if self._atajos_overlay:
+                self._atajos_overlay.hide()
+            self._log.append_log("SYS: Atajos actualizados.")
+
+        if getattr(self, "_dictado", None):
+            d = (self._config_atajos or {}).get("dictation", {})
+            self._dictado.cambiar_atajo(d.get("keys", "ctrl+shift+space"))
+
     def _on_atajo_global(self, nombre: str):
-        if nombre == "dictado":
+        if nombre == "interrupt":
+            self._do_interrupt()
+        elif nombre == "dictation":
             if getattr(self, "_dictado", None):
                 self._dictado.alternar()
-        elif nombre == "micro":
+        elif nombre == "toggle_microphone":
             self._toggle_mute()
-        elif nombre == "ventana":
+        elif nombre == "toggle_window":
             if self.isVisible() and not self.isMinimized():
                 self._ocultar_en_bandeja()
             elif self._bandeja:
                 self._bandeja.mostrar_ventana()
             else:
                 self.showNormal(); self.raise_(); self.activateWindow()
+
+    def _abrir_atajos_desde_bandeja(self):
+        if self._bandeja:
+            self._bandeja.mostrar_ventana()
+        self._open_atajos()
 
     def _abrir_config_desde_bandeja(self):
         if self._bandeja:
@@ -3435,6 +3803,7 @@ class MainWindow(QMainWindow):
         )
         ov.on_preview = self._preview_ui_color
         ov.saved.connect(self._apply_name_update)
+        ov.atajos_btn.clicked.connect(lambda: (ov.hide(), self._open_atajos()))
         ov.show()
         self._customize_overlay = ov
 
