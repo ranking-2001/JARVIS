@@ -105,7 +105,7 @@ def _play_audio_bytes(audio_bytes: bytes) -> None:
 class EdgeTTSEngine:
     """Microsoft EdgeTTS – free, requires internet."""
 
-    def __init__(self, voice: str = "en-US-GuyNeural"):
+    def __init__(self, voice: str = "es-ES-AlvaroNeural"):
         self.voice = voice
 
     def speak(self, text: str) -> None:
@@ -201,13 +201,12 @@ _KOKORO_LANG_CODES = {
     "b": "b",   # British English   (bf_*, bm_*)
     "j": "j",   # Japanese          (jf_*, jm_*)
     "z": "z",   # Mandarin Chinese  (zf_*, zm_*)
-    "s": "s",   # Spanish           (sf_*, sm_*)
     "f": "f",   # French            (ff_*, fm_*)
     "h": "h",   # Hindi             (hf_*, hm_*)
     "i": "i",   # Italian           (if_*, im_*)
     "p": "p",   # Brazilian Portuguese
     "r": "r",   # Russian           (rf_*, rm_*)
-    "e": "e",   # German            (ef_*, em_*)
+    "e": "e",   # Spanish           (ef_dora, em_alex, em_santa)
 }
 
 
@@ -223,7 +222,7 @@ class KokoroTTSEngine:
     the first real speak() call has zero compilation overhead.
     """
 
-    def __init__(self, voice: str = "af_heart", speed: float = 1.0):
+    def __init__(self, voice: str = "ef_dora", speed: float = 1.0):
         self.voice     = voice
         self.speed     = speed
         self._pipeline = None
@@ -429,7 +428,7 @@ class TTSPlayer:
 def create_tts_player(config: dict) -> TTSPlayer:
     engine_name = config.get("tts_engine", "edgetts").lower()
     if engine_name == "kokoro":
-        voice  = config.get("tts_voice", "af_heart")
+        voice  = config.get("tts_voice", "ef_dora")
         speed  = float(config.get("tts_speed", 1.0))
         engine = KokoroTTSEngine(voice=voice, speed=speed)
     elif engine_name == "elevenlabs":
@@ -437,6 +436,6 @@ def create_tts_player(config: dict) -> TTSPlayer:
         voice_id = config.get("tts_voice", "pNInz6obpgDQGcFmaJgB")
         engine   = ElevenLabsTTSEngine(api_key=api_key, voice_id=voice_id)
     else:   # edgetts (default)
-        voice  = config.get("tts_voice", "en-US-GuyNeural")
+        voice  = config.get("tts_voice", "es-ES-AlvaroNeural")
         engine = EdgeTTSEngine(voice=voice)
     return TTSPlayer(engine)

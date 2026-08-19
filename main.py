@@ -583,8 +583,8 @@ class JarvisLive:
         """Called from Qt main thread when user presses Remote Control."""
         if self._dashboard is None:
             self.ui.write_log(
-                "SYS: Dashboard unavailable. "
-                "Run: pip install fastapi \"uvicorn[standard]\" cryptography"
+                "SYS: Panel remoto no disponible. "
+                "Ejecuta: pip install fastapi \"uvicorn[standard]\" cryptography"
             )
             return None
         key    = self._dashboard.new_key()
@@ -628,7 +628,7 @@ class JarvisLive:
         self.set_speaking(False)
         if self._turn_done_event:
             self._turn_done_event.clear()
-        self.ui.write_log("SYS: Interrupted — listening...")
+        self.ui.write_log("SYS: Interrumpido — escuchando…")
 
     def speak(self, text: str):
         if not self._loop or not self.session:
@@ -673,8 +673,7 @@ class JarvisLive:
         # Identity injection — overrides any hardcoded name in prompt.txt
         _addr = (f"ADDRESS: Always call the user '{_user_name}'."
                  if _user_name
-                 else "ADDRESS: When speaking Turkish → always say \"efendim\". "
-                      "When speaking English → say \"sir\". Never mix languages.")
+                 else "TRATAMIENTO: dirígete al usuario como \"señor\". Habla siempre en español.")
         identity_ctx = (
             f"[IDENTITY]\n"
             f"Your name is {self._asst_name}. "
@@ -782,7 +781,7 @@ class JarvisLive:
                     self._pending_vision = (img_b, mime_t, user_text, angle)
                     result = (
                         f"[VISION_ACTIVE] {_stall.capitalize()} captured. "
-                        f"Immediately say ONE short natural sentence in the user's own language, "
+                        f"Immediately say ONE short natural sentence in Spanish, "
                         f"telling them you are looking at their {_stall} right now. "
                         f"Do NOT describe or guess content — the actual image arrives in the NEXT message."
                     )
@@ -855,7 +854,7 @@ class JarvisLive:
                     result = "Specify action (add/remove/list) and a topic."
 
             elif name == "shutdown_jarvis":
-                self.ui.write_log("SYS: Shutdown requested.")
+                self.ui.write_log("SYS: Apagado solicitado.")
                 async def _do_shutdown():
                     await self._save_session_summary()
                     if self.session:
@@ -971,7 +970,7 @@ class JarvisLive:
 
                             full_in = " ".join(in_buf).strip()
                             if full_in:
-                                self.ui.write_log(f"You: {full_in}")
+                                self.ui.write_log(f"Tú: {full_in}")
                                 self._session_log.append(f"User: {full_in}")
                                 if self._dashboard:
                                     asyncio.create_task(self._dashboard.broadcast({
@@ -1108,13 +1107,13 @@ class JarvisLive:
             e = identity.get(k, {})
             return (e.get("value", "") if isinstance(e, dict) else str(e)).strip()
 
-        lang = _val("language")
+        lang = _val("language") or "Spanish"
         name = _val("name")
         time_str = datetime.now().strftime("%H:%M")
 
         # Start fetching news immediately — runs in parallel while phase 1 plays
         loop = asyncio.get_event_loop()
-        news_future = loop.run_in_executor(None, _fetch_news_sync, "top world news today")
+        news_future = loop.run_in_executor(None, _fetch_news_sync, "noticias de última hora hoy")
 
         await asyncio.sleep(0.3)
         if not self.session:
@@ -1150,7 +1149,7 @@ class JarvisLive:
             turns={"parts": [{"text": p1}]},
             turn_complete=True,
         )
-        self.ui.write_log("SYS: Briefing phase 1 (greeting) sent.")
+        self.ui.write_log("SYS: Informe fase 1 (saludo) enviado.")
 
         # ── Phase 2: fire as soon as Phase 1 audio is done ───────────────────
         async def _deliver_news():
@@ -1187,7 +1186,7 @@ class JarvisLive:
 
                 if news_text and len(news_text) > 60:
                     # Show on UI content panel immediately
-                    self.ui.show_content("NEWS — top world news today", news_text)
+                    self.ui.show_content("NOTICIAS — titulares de hoy", news_text)
 
                     p2 = (
                         f"[BRIEFING] Here are today's top news headlines:\n{news_text}\n\n"
@@ -1204,10 +1203,10 @@ class JarvisLive:
                     turns={"parts": [{"text": p2}]},
                     turn_complete=True,
                 )
-                self.ui.write_log("SYS: Briefing phase 2 (news) sent.")
+                self.ui.write_log("SYS: Informe fase 2 (noticias) enviado.")
             except Exception as e:
                 print(f"[Briefing] Phase 2 error: {e}")
-                self.ui.write_log(f"SYS: Briefing phase 2 failed: {e}")
+                self.ui.write_log(f"SYS: Falló la fase 2 del informe: {e}")
 
         asyncio.create_task(_deliver_news())
 
@@ -1283,7 +1282,7 @@ class JarvisLive:
                         alerts = await asyncio.to_thread(monitor_check_all)
                         memory = load_memory()
                         lang_e = memory.get("identity", {}).get("language", {})
-                        lang   = (lang_e.get("value", "") if isinstance(lang_e, dict) else str(lang_e)).strip() or "English"
+                        lang   = (lang_e.get("value", "") if isinstance(lang_e, dict) else str(lang_e)).strip() or "Spanish"
                         for alert in alerts:
                             msg = (
                                 f"{alert}\n\n"
@@ -1294,7 +1293,7 @@ class JarvisLive:
                                 turns={"parts": [{"text": msg}]},
                                 turn_complete=True,
                             )
-                            self.ui.write_log(f"SYS: Monitor alert sent.")
+                            self.ui.write_log(f"SYS: Aviso de monitorización enviado.")
                             await asyncio.sleep(6)   # gap between consecutive alerts
                     except Exception as e:
                         print(f"[Monitor] ⚠️ Background check error: {e}")
@@ -1337,7 +1336,7 @@ class JarvisLive:
                     turns={"parts": [{"text": prompt}]},
                     turn_complete=True,
                 )
-                self.ui.write_log("SYS: Proactive check-in.")
+                self.ui.write_log("SYS: Comprobación proactiva.")
             except Exception as e:
                 print(f"[Proactive] ⚠️ {e}")
 
@@ -1363,7 +1362,7 @@ class JarvisLive:
                     pass
 
     def _on_phone_connected(self) -> None:
-        self.ui.write_log("SYS: Phone connected via Remote Dashboard.")
+        self.ui.write_log("SYS: Móvil conectado por el panel remoto.")
         self.ui.notify_phone_connected()
 
     # ── dashboard command relay ─────────────────────────────────────────────
@@ -1443,7 +1442,7 @@ class JarvisLive:
 
                     print("[JARVIS] Connected.")
                     self.ui.set_state("LISTENING")
-                    self.ui.write_log("SYS: JARVIS online.")
+                    self.ui.write_log("SYS: JARVIS en línea.")
 
                     if self._dashboard:
                         await self._dashboard.broadcast({"type": "status", "state": "active"})
@@ -1479,7 +1478,7 @@ class JarvisLive:
 
                 # Invalid API key — stop hammering the API, prompt re-configuration
                 if "API key not valid" in err_str or "1007" in err_str:
-                    self.ui.write_log("ERR: API key invalid — please re-enter your key.")
+                    self.ui.write_log("ERR: Clave API no válida — vuelve a introducirla.")
                     self.ui.set_state("SLEEPING")
                     self.ui.prompt_reconfig()
                     while not self.ui._win._ready:
@@ -1497,8 +1496,8 @@ class JarvisLive:
                     _conn_backoff = min(getattr(self, "_conn_backoff", 3) * 2, 60)
                     self._conn_backoff = _conn_backoff
                     self.ui.write_log(
-                        f"NET: Bağlantı kurulamadı — {_conn_backoff}s sonra tekrar deneniyor. "
-                        "(VPN gerekiyor olabilir)"
+                        f"NET: No se pudo conectar — reintentando en {_conn_backoff}s. "
+                        "(puede que necesites VPN)"
                     )
                 else:
                     self._conn_backoff = 3

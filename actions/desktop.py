@@ -464,7 +464,7 @@ def desktop_control(
 
             print(f"[Desktop] Asking Gemini: {actual_task}")
             if player:
-                player.write_log("[Desktop] Generating action...")
+                player.write_log("[Desktop] Generando acción…")
 
             code = _ask_gemini_for_desktop_action(actual_task)
             return _execute_generated_code(code, player=player)

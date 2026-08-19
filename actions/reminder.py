@@ -54,7 +54,7 @@ notified = False
 
 try:
     from plyer import notification
-    notification.notify(title="J.A.R.V.I.S Reminder", message=message, timeout=15)
+    notification.notify(title="Recordatorio de J.A.R.V.I.S", message=message, timeout=15)
     notified = True
 except Exception:
     pass
@@ -62,7 +62,7 @@ except Exception:
 if not notified:
     try:
         from win10toast import ToastNotifier
-        ToastNotifier().show_toast("J.A.R.V.I.S Reminder", message, duration=15, threaded=False)
+        ToastNotifier().show_toast("Recordatorio de J.A.R.V.I.S", message, duration=15, threaded=False)
         notified = True
     except Exception:
         pass
@@ -90,7 +90,7 @@ notified = False
 
 try:
     from plyer import notification
-    notification.notify(title="J.A.R.V.I.S Reminder", message=message, timeout=15)
+    notification.notify(title="Recordatorio de J.A.R.V.I.S", message=message, timeout=15)
     notified = True
 except Exception:
     pass
@@ -98,7 +98,7 @@ except Exception:
 if not notified:
     try:
         import subprocess
-        script = 'display notification "{{}}" with title "J.A.R.V.I.S Reminder"'.format(
+        script = 'display notification "{{}}" with title "Recordatorio de J.A.R.V.I.S"'.format(
             message.replace('"', '')
         )
         subprocess.run(["osascript", "-e", script], check=False)
@@ -113,7 +113,7 @@ notified = False
 
 try:
     from plyer import notification
-    notification.notify(title="J.A.R.V.I.S Reminder", message=message, timeout=15)
+    notification.notify(title="Recordatorio de J.A.R.V.I.S", message=message, timeout=15)
     notified = True
 except Exception:
     pass
@@ -123,7 +123,7 @@ if not notified:
         import subprocess
         subprocess.run(
             ["notify-send", "--urgency=normal", "--expire-time=15000",
-             "J.A.R.V.I.S Reminder", message],
+             "Recordatorio de J.A.R.V.I.S", message],
             check=False
         )
     except Exception:

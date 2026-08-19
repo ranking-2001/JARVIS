@@ -135,8 +135,8 @@
 <body>
   <div class="card" id="card">
     <div class="logo"><em>J</em>ARVIS</div>
-    <div class="sub">Remote Access</div>
-    <p id="reconnecting">Reconnecting…</p>
+    <div class="sub">Acceso remoto</div>
+    <p id="reconnecting">Reconectando…</p>
     <p class="hint">Press <strong style="color:var(--text)">Remote Control</strong> in the JARVIS desktop app to get a QR code or session key.</p>
     <div class="key-wrap">
       <input class="key-input" id="key" type="text" maxlength="6"
@@ -144,11 +144,11 @@
              placeholder="· · · · · ·">
     </div>
     <div class="err" id="err"></div>
-    <button class="btn" onclick="doLogin()">CONNECT</button>
+    <button class="btn" onclick="doLogin()">CONECTAR</button>
     <p class="voice-note">
-      🎤 <strong style="color:var(--text)">Voice commands:</strong> open
-      <code>chrome://flags</code> on your phone, search
-      <code>Insecure origins treated as secure</code>, add your JARVIS URL, tap Relaunch.
+      🎤 <strong style="color:var(--text)">Comandos de voz:</strong> abre
+      <code>chrome://flags</code> en el móvil, busca
+      <code>Insecure origins treated as secure</code>, añade la URL de JARVIS y pulsa Relaunch.
     </p>
   </div>
 
@@ -198,7 +198,7 @@
         });
         data = await r.json();
       } catch (e) {
-        document.getElementById('err').textContent = 'Connection error';
+        document.getElementById('err').textContent = 'Error de conexión';
         shake(); return;
       }
       if (data.ok && data.token) {
@@ -208,7 +208,7 @@
       } else {
         inp.value = '';
         inp.focus();
-        document.getElementById('err').textContent = 'Invalid or expired key';
+        document.getElementById('err').textContent = 'Clave no válida o caducada';
         shake();
       }
     }

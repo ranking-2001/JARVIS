@@ -47,7 +47,7 @@ def _ddg_search(query: str, max_results: int = 6) -> list[dict]:
 
     results = []
     with DDGS() as ddgs:
-        for r in ddgs.text(query, max_results=max_results):
+        for r in ddgs.text(query, region="es-es", max_results=max_results):
             results.append({
                 "title":   r.get("title",  ""),
                 "snippet": r.get("body",   ""),
@@ -66,7 +66,7 @@ def _ddg_news(query: str, max_results: int = 8) -> list[dict]:
     results = []
     try:
         with DDGS() as ddgs:
-            for r in ddgs.news(query, max_results=max_results):
+            for r in ddgs.news(query, region="es-es", max_results=max_results):
                 results.append({
                     "title":   r.get("title",  ""),
                     "snippet": r.get("body",   ""),
@@ -288,7 +288,7 @@ def web_search(
         mode = "compare"
 
     if player:
-        player.write_log(f"[Search:{mode}] {query or ', '.join(items)}")
+        player.write_log(f"[Buscar:{mode}] {query or ', '.join(items)}")
 
     print(f"[WebSearch] 🔍 mode={mode!r}  query={query!r}")
 

@@ -220,7 +220,7 @@ def _click_first_profile_by_screenshot() -> bool:
         colorful = (max_c > 60) & ((max_c - min_c) > 40)
 
         if not colorful.any():
-            print("[GameUpdater] ⚠️ Avatar rengi bulunamadı — tahminle tıklanıyor")
+            print("[GameUpdater] ⚠️ No se encontró el color del avatar — clic estimado")
             pyautogui.click(wx + ww // 2 - ww // 6, wy + wh // 2)
             return True
 
@@ -235,7 +235,7 @@ def _click_first_profile_by_screenshot() -> bool:
 
         abs_x = wx + search_x1 + int(block_cols.mean())
         abs_y = wy + search_y1 + int(rows.mean())
-        print(f"[GameUpdater] 🎯 Profil avatarı ({abs_x}, {abs_y}) — tıklanıyor")
+        print(f"[GameUpdater] 🎯 Avatar de perfil ({abs_x}, {abs_y}) — haciendo clic")
         pyautogui.click(abs_x, abs_y)
         return True
 
@@ -248,7 +248,7 @@ def _click_first_profile_by_screenshot() -> bool:
 
 
 def _handle_steam_profile_selection() -> bool:
-    print("[GameUpdater] 🔍 Profil seçim dialogu kontrol ediliyor...")
+    print("[GameUpdater] 🔍 Comprobando el diálogo de selección de perfil…")
     win = _get_steam_window_rect()
     if not win:
         return False
@@ -273,7 +273,7 @@ def _handle_steam_profile_selection() -> bool:
     except Exception:
         pass
 
-    print("[GameUpdater] 👤 Profil seçimi tespit edildi — ilk profile tıklanıyor")
+    print("[GameUpdater] 👤 Selección de perfil detectada — clic en el primer perfil")
     return _click_first_profile_by_screenshot()
 
 def _find_best_drive() -> dict | None:
@@ -452,7 +452,7 @@ def _ensure_steam_running(steam_path: Path) -> bool:
         print(f"[GameUpdater] ❌ Steam bulunamadı: {exe}")
         return False
 
-    print("[GameUpdater] 🚀 Steam başlatılıyor...")
+    print("[GameUpdater] 🚀 Iniciando Steam…")
     if is_mac():
         subprocess.Popen(["open", "-a", "Steam"])
     else:
@@ -461,7 +461,7 @@ def _ensure_steam_running(steam_path: Path) -> bool:
     for _ in range(20):
         time.sleep(1)
         if _is_steam_running():
-            print("[GameUpdater] ✅ Steam çalışıyor")
+            print("[GameUpdater] ✅ Steam en ejecución")
             time.sleep(4)
             if is_windows():
                 _handle_steam_profile_selection()

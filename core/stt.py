@@ -11,7 +11,7 @@ import numpy as np
 class WhisperSTT:
     """Offline transcription using faster-whisper."""
 
-    def __init__(self, model_name: str = "base", language: str | None = None):
+    def __init__(self, model_name: str = "base", language: str | None = "es"):
         import os
         from faster_whisper import WhisperModel
         print(f"[STT] Loading Whisper '{model_name}'…")
@@ -73,13 +73,13 @@ class WhisperSTT:
 class VoskSTT:
     """Streaming transcription using Vosk."""
 
-    def __init__(self, model_path: str | None = None, language: str = "en-us"):
+    def __init__(self, model_path: str | None = None, language: str = "es"):
         from vosk import Model, KaldiRecognizer
         print("[STT] Loading Vosk model…")
         if model_path:
             model = Model(model_path)
         else:
-            lang  = language.strip().lower() if language and language.strip().lower() != "auto" else "en-us"
+            lang  = language.strip().lower() if language and language.strip().lower() != "auto" else "es"
             model = Model(lang=lang)
         self._rec = KaldiRecognizer(model, 16000)
         print("[STT] Vosk ready.")
