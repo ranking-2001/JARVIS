@@ -53,6 +53,8 @@ from actions.computer_control  import computer_control
 from actions.game_updater      import game_updater
 from actions.system_monitor    import SystemMonitor, get_system_status
 from actions.proactive         import ProactiveEngine
+from actions.scheduled_tasks     import scheduled_tasks, registrar_programador
+from core.scheduler              import Programador
 from actions.background_monitor import (
     add_monitor, remove_monitor, list_monitors, check_all as monitor_check_all,
 )
@@ -155,6 +157,30 @@ TOOL_DECLARATIONS = [
         "parameters": {
             "type": "OBJECT",
             "properties": {},
+        }
+    },
+    {
+        "name": "scheduled_tasks",
+        "description": (
+            "Create, list, pause, resume or cancel RECURRING scheduled tasks that JARVIS "
+            "runs by itself. Use this — not `reminder` — when the user wants something to "
+            "happen repeatedly (every day, every hour, every Monday) or wants JARVIS to "
+            "actually DO something at that time rather than just show a notification. "
+            "Examples: 'every day at 9am tell me the weather', 'every 2 hours remind me to "
+            "stretch', 'every Monday at 8 give me the news'. Use `reminder` instead for a "
+            "single one-off OS notification."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "create | list | cancel | pause | resume"},
+                "text":   {"type": "STRING", "description": "What JARVIS should do when the task fires, phrased as an instruction in the user's language"},
+                "kind":   {"type": "STRING", "description": "cron | interval | once"},
+                "value":  {"type": "STRING", "description": "cron: 'minute hour day month weekday' (Sunday=0). interval: seconds, minimum 60. once: ISO datetime like 2026-08-20T09:00"},
+                "name":   {"type": "STRING", "description": "Short name for the task"},
+                "id":     {"type": "STRING", "description": "Task id, required for cancel/pause/resume"},
+            },
+            "required": ["action"],
         }
     },
     {
@@ -759,6 +785,10 @@ class JarvisLive:
             elif name == "reminder":
                 r = await loop.run_in_executor(None, lambda: reminder(parameters=args, response=None, player=self.ui))
                 result = r or "Reminder set."
+
+            elif name == "scheduled_tasks":
+                r = await loop.run_in_executor(None, lambda: scheduled_tasks(parameters=args, player=self.ui))
+                result = r or "Done."
 
             elif name == "youtube_video":
                 r = await loop.run_in_executor(None, lambda: youtube_video(parameters=args, response=None, player=self.ui))
@@ -1405,8 +1435,38 @@ class JarvisLive:
 
     # ── main loop ───────────────────────────────────────────────────────────
 
+    def _despachar_tarea(self, tarea) -> None:
+        """Una tarea venció. Se inyecta en la sesión Live desde el hilo del
+        programador, igual que hacen [PROACTIVE_CHECK] y [MONITOR_ALERT]."""
+        if not self.session or not self._loop:
+            return
+        mensaje = (
+            f"[TAREA_PROGRAMADA] {tarea.texto}\n\n"
+            "Es una tarea que el usuario dejó programada. Cúmplela ahora y cuéntalo "
+            "con naturalidad en español, en una o dos frases. No leas esta etiqueta."
+        )
+        self.ui.write_log(f"SYS: Tarea programada — {tarea.nombre}")
+        asyncio.run_coroutine_threadsafe(
+            self.session.send_client_content(
+                turns={"parts": [{"text": mensaje}]}, turn_complete=True
+            ),
+            self._loop,
+        )
+
     async def run(self):
         self._loop = asyncio.get_event_loop()
+
+        # Programador de tareas recurrentes (SQLite, sobrevive a reinicios)
+        try:
+            self._programador = Programador(
+                despachar=self._despachar_tarea,
+                registrar=self.ui.write_log,
+            )
+            registrar_programador(self._programador)
+            self._programador.arrancar()
+        except Exception as e:
+            print(f"[Tareas] Programador deshabilitado: {e}")
+            self._programador = None
 
         # Start dashboard (optional — needs: pip install fastapi "uvicorn[standard]" cryptography)
         try:

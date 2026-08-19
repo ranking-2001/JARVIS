@@ -58,3 +58,4 @@ desktop.ini
 *.tmp
 *.temp
 config/certs/
+memory/tareas.db

@@ -24,6 +24,7 @@ GENERACIONES = [
     ("VI",  "DICTATION",   "0.9.5"),
     ("VII",  "AUTONOMOUS",  "1.0.0"),
     ("VIII", "WORKSPACE",   "1.1.0"),
+    ("IX",   "AUTOMATION",  "1.2.0"),
 ]
 
 MARK, NOMBRE_CLAVE, _ = GENERACIONES[-1]

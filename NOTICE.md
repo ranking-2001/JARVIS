@@ -43,6 +43,28 @@ Ficheros añadidos en esta edición y no presentes en el original:
 `core/version.py`, `core/tray.py`, `core/hotkeys.py`, `core/dictation.py`,
 `VERSION`, `NOTICE.md`, `CHANGELOG.md`, `LICENSE`, `test_*.py`.
 
+## Código de terceros
+
+### OpenJarvis
+
+El programador de tareas (`core/scheduler.py`) está adaptado de:
+
+**OpenJarvis** — https://github.com/open-jarvis/OpenJarvis
+Copyright The OpenJarvis Authors
+Licencia: Apache License 2.0 — https://www.apache.org/licenses/LICENSE-2.0
+
+Conforme al apartado 4(b) de la licencia Apache 2.0, se indican los cambios:
+
+- Traducido al español y encajado en el bucle de eventos de JARVIS.
+- Las tareas vencidas no invocan a un agente: entregan su texto a una función
+  de despacho que lo inyecta en la sesión Live, como ya se hacía con
+  `[PROACTIVE_CHECK]` y `[MONITOR_ALERT]`.
+- Analizador de expresiones cron propio, con los cinco campos y soporte de
+  listas, rangos y pasos. El original solo interpretaba minuto y hora salvo que
+  estuviera instalado `croniter`, de modo que ignoraba el día de la semana.
+- Esquema de base de datos y API reescritos en español.
+- Añadida validación al crear tareas y batería de pruebas propia.
+
 ## Atribución
 
 ```

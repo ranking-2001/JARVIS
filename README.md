@@ -2,14 +2,14 @@
 
 # J.A.R.V.I.S.
 
-### MARK VIII · WORKSPACE
+### MARK IX · AUTOMATION
 
 **Just A Rather Very Intelligent System**
 
 *Asistente de voz para Windows, en español, con audio nativo en tiempo real.*
 
-[![Versión](https://img.shields.io/badge/versión-1.1.0-00d4ff?style=for-the-badge)](CHANGELOG.md)
-[![Generación](https://img.shields.io/badge/MARK-VIII-1f6feb?style=for-the-badge)](#-generaciones)
+[![Versión](https://img.shields.io/badge/versión-1.2.0-00d4ff?style=for-the-badge)](CHANGELOG.md)
+[![Generación](https://img.shields.io/badge/MARK-IX-1f6feb?style=for-the-badge)](#-generaciones)
 [![Python](https://img.shields.io/badge/python-3.11%20|%203.12-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org)
 [![Windows](https://img.shields.io/badge/windows-10%20|%2011-0078d4?style=for-the-badge&logo=windows&logoColor=white)](#requisitos)
 [![Licencia](https://img.shields.io/badge/licencia-CC%20BY--NC%204.0-ffcc00?style=for-the-badge)](LICENSE)
@@ -66,6 +66,7 @@ Habla español de forma nativa: personalidad, interfaz, informes y avisos. Se di
 | 💻 **Código** | Revisión, depuración y generación |
 | 🌐 **Navegador** | Abre URLs, navega y controla pestañas por voz |
 | ⏰ **Recordatorios** | Notificaciones programadas del propio Windows |
+| 🔁 **Tareas recurrentes** | Órdenes que JARVIS ejecuta solo: cron, intervalo o fecha única |
 | 📊 **Monitorización** | CPU, RAM, GPU, **VRAM** y temperatura, con avisos hablados |
 | 📱 **Panel remoto** | Control desde el móvil emparejando por código QR |
 
@@ -100,7 +101,8 @@ Los números **MARK** son un homenaje a las armaduras de Iron Man, no una nomenc
 | **MARK V** | `0.9.0` | SHORTCUTS | Atajos globales configurables |
 | **MARK VI** | `0.9.5` | DICTATION | Dictado global con pegado automático |
 | **MARK VII** | `1.0.0` | AUTONOMOUS | JARVIS Mini |
-| **MARK VIII** | `1.1.0` | **WORKSPACE** | **Conversación separada · VRAM · versión actual** |
+| **MARK VIII** | `1.1.0` | WORKSPACE | Conversación separada · VRAM |
+| **MARK IX** | `1.2.0` | **AUTOMATION** | **Tareas recurrentes · versión actual** |
 
 Los siguientes hitos reservan sus nombres: **MARK L · NANOTECH** para una reescritura profunda de la arquitectura, y **MARK LXXXV · ENDGAME** para el día en que esto haga todo lo que promete.
 
@@ -243,6 +245,7 @@ JARVIS/
 ## 🧪 Pruebas
 
 ```bash
+python test_tareas.py       # 11 comprobaciones — cron, vencimiento y persistencia
 python test_conversacion.py # 7 comprobaciones — panel y reparto del registro
 python test_atajos.py       # 9 comprobaciones — esquema, migración, conflictos
 python test_mini.py         # 7 comprobaciones — JARVIS Mini
@@ -259,12 +262,31 @@ Las pruebas de dictado **nunca envían un `Ctrl+V` real** — sustituyen esa fun
 
 - [ ] Cifrado de la clave API con DPAPI de Windows
 - [ ] Inicio con Windows configurable
+- [x] Automatizaciones recurrentes
 - [ ] Historial de comandos y transcripciones
 - [x] Conversación separada del registro técnico
 - [x] Monitor de VRAM
 - [ ] Barra lateral con navegación real
 - [ ] Paneles colapsables y redimensionables
 - [ ] Instalador `.exe` y publicación en GitHub Releases
+
+---
+
+## 🔁 Tareas recurrentes
+
+Díselo hablando y JARVIS lo programa solo:
+
+> «Todos los días a las nueve dime el tiempo de Madrid»
+> «Cada dos horas recuérdame estirar»
+> «Los lunes a las ocho dame las noticias»
+
+Tres tipos: `cron` con los cinco campos —`0 8 * * 1-5`, listas, rangos y pasos—,
+`intervalo` en segundos con mínimo de 60, y `una_vez` con fecha ISO. Se guardan
+en SQLite y **sobreviven a los reinicios**. Al vencer, el texto entra en la sesión
+como si se lo hubieras dicho tú, así que JARVIS puede *hacer* algo, no solo avisar.
+
+Distinto de los recordatorios: aquellos son un aviso único del sistema operativo;
+estos son órdenes que el asistente ejecuta.
 
 ---
 
@@ -279,7 +301,9 @@ Todo el mérito de la arquitectura base, la integración con Gemini Live, el HUD
 
 **Esta edición** aporta la traducción íntegra al español, la integración de escritorio — bandeja, icono y atajos globales —, el dictado global, JARVIS Mini, la configuración de clave API e interruptor de conexión, el sistema de atajos reasignables, la generación de certificados por máquina y la batería de pruebas.
 
-Todos los avisos de copyright y las condiciones del proyecto original se mantienen conforme a su licencia.
+El programador de tareas está adaptado de [OpenJarvis](https://github.com/open-jarvis/OpenJarvis) (Apache 2.0), del equipo de Stanford.
+
+Todos los avisos de copyright y las condiciones de los proyectos originales se mantienen conforme a sus licencias.
 
 ---
 
@@ -299,6 +323,6 @@ Consulta [LICENSE](LICENSE) y [NOTICE.md](NOTICE.md).
 
 *«I am Iron Man.»*
 
-**JARVIS MARK VIII · WORKSPACE**
+**JARVIS MARK IX · AUTOMATION**
 
 </div>

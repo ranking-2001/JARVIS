@@ -9,6 +9,37 @@ los números Mark pertenecen a los trajes, no a JARVIS.
 
 ---
 
+## [1.2.0] — MARK IX · AUTOMATION — 2026-08-19
+
+### Añadido
+
+- **Tareas recurrentes** que JARVIS ejecuta por sí mismo, con tres tipos:
+  `cron` de cinco campos, `intervalo` en segundos y `una_vez` con fecha ISO.
+  Se crean, listan, pausan y cancelan por voz.
+- Persistencia en SQLite: las tareas sobreviven a los reinicios.
+- Al vencer, el texto de la tarea se inyecta en la sesión Live con la etiqueta
+  `[TAREA_PROGRAMADA]`, el mismo mecanismo que ya usaban `[PROACTIVE_CHECK]` y
+  `[MONITOR_ALERT]`. Eso permite que la tarea *haga* algo, no solo que avise.
+- Analizador de cron propio con soporte de listas (`8,14,20`), rangos (`1-5`)
+  y pasos (`*/15`) en los cinco campos.
+
+### Procedencia
+
+`core/scheduler.py` está adaptado de [OpenJarvis](https://github.com/open-jarvis/OpenJarvis),
+Apache License 2.0. El original resolvía cron con `croniter` y, sin esa
+dependencia, solo miraba minuto y hora — ignoraba el día de la semana, así que
+«los lunes a las ocho» habría saltado todos los días. Esta versión analiza los
+cinco campos sin dependencias externas. Consulta [NOTICE.md](NOTICE.md).
+
+### Seguridad
+
+- Una expresión cron mal formada nunca dispara. Saltar a deshora es peor que no
+  saltar.
+- Intervalo mínimo de 60 segundos, para que un error de dictado no genere una
+  tarea que se ejecute cada segundo.
+
+---
+
 ## [1.1.0] — MARK VIII · WORKSPACE — 2026-08-19
 
 ### Añadido
