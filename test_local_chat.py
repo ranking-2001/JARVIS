@@ -1,5 +1,5 @@
 import unittest
-from core.local_chat import LocalChat, VoiceGate, LocalStore, read_document, choose_local_model, select_excerpt
+from core.local_chat import LocalChat, VoiceGate, LocalStore, read_document, choose_local_model, select_excerpt, CopyUndo, PermissionSet
 import tempfile
 from pathlib import Path
 
@@ -121,6 +121,43 @@ class ExtendedTests(unittest.TestCase):
         text="a"*9000+"filosofia"
         self.assertIn("filosofia",select_excerpt(text,"filosofia"))
         self.assertIn("Extractos",select_excerpt(text,"filosofia"))
+
+class ToolSafetyTests(unittest.TestCase):
+    def test_copy_undo_no_overwrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src=Path(tmp)/"source.txt"
+            dst=Path(tmp)/"copy.txt"
+            src.write_text("original")
+            operations=CopyUndo()
+            operations.copy(src,dst)
+            self.assertEqual(dst.read_text(),"original")
+            with self.assertRaises(ValueError):
+                operations.copy(src,dst)
+            operations.undo(str(dst.resolve()))
+            self.assertFalse(dst.exists())
+            self.assertTrue(src.exists())
+
+    def test_changed_copy_not_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src=Path(tmp)/"source.txt"
+            dst=Path(tmp)/"copy.txt"
+            src.write_text("original")
+            operations=CopyUndo()
+            operations.copy(src,dst)
+            dst.write_text("changed")
+            with self.assertRaises(RuntimeError):
+                operations.undo(str(dst.resolve()))
+            self.assertEqual(dst.read_text(),"changed")
+
+    def test_permissions(self):
+        p=PermissionSet()
+        self.assertFalse(p.has("camera"))
+        p.set("camera",True)
+        self.assertTrue(p.has("camera"))
+        p.clear()
+        self.assertFalse(p.has("camera"))
+        with self.assertRaises(ValueError):
+            p.set("shell",True)
 
 if __name__ == "__main__":
     unittest.main()

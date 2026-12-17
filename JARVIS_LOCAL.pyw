@@ -17,7 +17,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -98,6 +98,9 @@ def main():
         hud.write_log("ERR: No se pudo preparar la memoria local: " + str(exc)[:180])
     piper = {"voice": None}
     game = {"on": False}
+    permissions = PermissionSet()
+    copies = CopyUndo()
+    skill = {"name": ""}
     def gaming_mode(value):
         game["on"] = value
         window.hud._tmr.setInterval(100 if value else 33)
@@ -302,6 +305,8 @@ def main():
         if not text or cancelled.is_set() or stopping.is_set():
             return
         hud.set_state("THINKING")
+        if skill["name"] in SKILLS:
+            text = SKILLS[skill["name"]] + "\nPetición: " + text
         if speech["memory"] and store:
             notes = store.relevant_notes(text)
             context = (context + "\nNotas seleccionadas: " + notes).strip()
@@ -577,7 +582,17 @@ def main():
     reminders_timer.timeout.connect(tick_reminders)
     reminders_timer.start(15000)
 
+    def allow(name, detail):
+        if permissions.has(name):
+            return True
+        if QMessageBox.question(window,"Permiso de sesión",detail+" ¿Autorizar durante esta sesión?")==QMessageBox.StandardButton.Yes:
+            permissions.set(name,True)
+            return True
+        return False
+
     def research_topic():
+        if not allow("web","Consultar referencias públicas en Internet."):
+            return
         query, ok = QInputDialog.getText(window, "Investigar", "Consulta pública en Wikipedia (se enviará solo esta consulta):")
         if ok and query.strip():
             def work():
@@ -618,6 +633,8 @@ def main():
         extra(work)
 
     def screenshot():
+        if not allow("screen","Capturar la pantalla únicamente tras una petición visible."):
+            return
         if QMessageBox.question(window,"Captura local","¿Capturar ahora tu pantalla visible para analizarla con el modelo local? No se guardará la imagen.") != QMessageBox.StandardButton.Yes:
             return
         question, ok = QInputDialog.getText(window,"Analizar pantalla","Pregunta:",text="Describe la pantalla.")
@@ -639,6 +656,8 @@ def main():
         extra(work)
 
     def camera():
+        if not allow("camera","Usar la cámara únicamente tras una petición visible."):
+            return
         if QMessageBox.question(window,"Cámara local","¿Tomar una única fotografía con tu cámara? Se mostrará antes de enviarla al modelo local y no se guardará.") != QMessageBox.StandardButton.Yes:
             return
         try:
@@ -706,6 +725,8 @@ def main():
         extra(work)
 
     def open_known_app():
+        if not allow("apps","Abrir aplicaciones autorizadas manualmente."):
+            return
         apps={"Calculadora":["calc.exe"],"Bloc de notas":["notepad.exe"],"Explorador":["explorer.exe"]}
         name,ok=QInputDialog.getItem(window,"Abrir aplicación","Aplicación de Windows:",list(apps),0,False)
         if not ok or name not in apps:
@@ -717,6 +738,8 @@ def main():
             hud.write_log("ERR: "+str(exc))
 
     def research_agent():
+        if not allow("web","Consultar referencias públicas en Internet."):
+            return
         query,ok=QInputDialog.getText(window,"Agente de investigación","Tema público (solo se envía la consulta a Wikipedia):")
         if not ok or not query.strip():
             return
@@ -776,6 +799,59 @@ def main():
                 hud.write_log("SYS: No hay modelos locales instalados.")
         extra(work)
 
+    def permissions_panel():
+        from PyQt6.QtWidgets import QDialog,QVBoxLayout,QDialogButtonBox
+        panel=QDialog(window)
+        panel.setWindowTitle("Permisos de JARVIS · sesión actual")
+        layout=QVBoxLayout(panel)
+        layout.addWidget(QLabel("Los permisos no se guardan al cerrar. Las acciones sensibles siguen siendo visibles."))
+        for key,label in (("web","Consultas públicas"),("camera","Cámara"),("screen","Pantalla"),("files","Copias de archivos"),("apps","Aplicaciones")):
+            check=QCheckBox(label)
+            check.setChecked(permissions.has(key))
+            check.toggled.connect(lambda enabled,k=key:permissions.set(k,enabled))
+            layout.addWidget(check)
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(panel.reject)
+        layout.addWidget(buttons)
+        panel.exec()
+
+    def copy_file():
+        if not allow("files","Copiar archivos seleccionados manualmente."):
+            return
+        src,_=QFileDialog.getOpenFileName(window,"Seleccionar archivo para copiar")
+        if not src:
+            return
+        dst,_=QFileDialog.getSaveFileName(window,"Guardar copia en una ruta nueva",Path(src).name)
+        if not dst:
+            return
+        if QMessageBox.question(window,"Confirmar copia","¿Crear una copia sin modificar el original?\n"+dst)!=QMessageBox.StandardButton.Yes:
+            return
+        extra(lambda: hud.write_log("SYS: Copia verificada · "+copies.copy(src,dst)))
+
+    def undo_copy():
+        path=copies.pending()
+        if not path:
+            QMessageBox.information(window,"Deshacer","No hay copias reversibles de esta sesión.")
+            return
+        if QMessageBox.question(window,"Deshacer copia","¿Retirar solo la copia creada por JARVIS si permanece idéntica?\n"+path)==QMessageBox.StandardButton.Yes:
+            extra(lambda: hud.write_log("SYS: Copia retirada · "+copies.undo(path)))
+
+    def select_skill():
+        names=["Normal",*SKILLS]
+        choice,ok=QInputDialog.getItem(window,"Modo de JARVIS","Especialidad de conversación:",names,0,False)
+        if ok:
+            skill["name"]=choice if choice in SKILLS else ""
+            hud.write_log("SYS: Modo "+choice+" activo.")
+
+    def browser_search():
+        if not allow("web","Abrir una búsqueda pública en tu navegador."):
+            return
+        query,ok=QInputDialog.getText(window,"Buscar en navegador","Consulta pública:")
+        if ok and query.strip():
+            from urllib.parse import urlencode
+            sent=webbrowser.open("https://www.google.com/search?"+urlencode({"q":query[:200]}))
+            hud.write_log("SYS: Solicitud al navegador enviada." if sent else "SYS: No se pudo abrir el navegador.")
+
     def prepare_piper():
         if QMessageBox.question(window, "Preparar voz neuronal", "¿Instalar Piper en el entorno de JARVIS y descargar una voz española local? Necesita Internet una sola vez. No utiliza una API de pago.") != QMessageBox.StandardButton.Yes:
             return
@@ -802,7 +878,7 @@ def main():
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
         ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app),
-        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Preparar voz Piper",prepare_piper)]:
+        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Buscar en navegador",browser_search), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)
@@ -816,6 +892,7 @@ def main():
     hud._app.aboutToQuit.connect(cancelled.set)
     hud._app.aboutToQuit.connect(continuous_on.clear)
     hud._app.aboutToQuit.connect(wake_on.clear)
+    hud._app.aboutToQuit.connect(permissions.clear)
     threading.Thread(target=discover, daemon=True).start()
     threading.Thread(target=discover_audio, daemon=True).start()
     hud.write_log("SYS: Voz activa. Prueba el sonido o activa conversación continua. La escucha no se inicia sola.")

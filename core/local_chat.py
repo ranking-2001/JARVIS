@@ -15,6 +15,8 @@ import uuid
 import math
 import unicodedata
 import contextlib
+import hashlib
+import shutil
 from pathlib import Path
 
 SYSTEM = ("Eres JARVIS, un asistente en español. Trata al usuario como señor "
@@ -385,3 +387,90 @@ def vision_available(model):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
     with opener.open(req,timeout=10) as response:
         return "vision" in json.load(response).get("capabilities",[])
+
+
+class CopyUndo:
+    """Only copy explicitly selected regular files; never overwrite existing files.
+    Undo removes only the exact, unchanged copy created during this session.
+    """
+    def __init__(self):
+        self.items=[]
+        self.lock=threading.Lock()
+
+    @staticmethod
+    def digest(path):
+        with Path(path).open("rb") as handle:
+            return hashlib.file_digest(handle,"sha256").hexdigest()
+
+    def copy(self, source, destination):
+        source=Path(source)
+        destination=Path(destination)
+        if not source.is_file() or source.is_symlink() or destination.exists():
+            raise ValueError("Selecciona un archivo y un destino nuevo, sin sobrescribir.")
+        if source.stat().st_size>100*1024*1024:
+            raise ValueError("Límite de copia: 100 MB.")
+        if not destination.parent.is_dir():
+            raise ValueError("La carpeta de destino no existe.")
+        with self.lock:
+            created=False
+            try:
+                with source.open("rb") as origin, destination.open("xb") as target:
+                    created=True
+                    shutil.copyfileobj(origin,target,length=1024*1024)
+                digest=self.digest(destination)
+                if self.digest(source)!=digest:
+                    raise RuntimeError("La copia no coincide con el original.")
+                info=destination.stat()
+                self.items.append((destination.resolve(),digest,info.st_dev,info.st_ino))
+                self.items=self.items[-10:]
+                return destination.name
+            except Exception:
+                if created:
+                    destination.unlink(missing_ok=True)
+                raise
+
+    def pending(self):
+        with self.lock:
+            return str(self.items[-1][0]) if self.items else None
+
+    def undo(self, expected):
+        with self.lock:
+            if not self.items or str(self.items[-1][0])!=expected:
+                raise RuntimeError("La operación ya no coincide.")
+            path,digest,dev,ino=self.items[-1]
+            if path.is_symlink() or not path.is_file():
+                raise RuntimeError("La copia ya no está disponible.")
+            info=path.stat()
+            if (info.st_dev,info.st_ino)!=(dev,ino) or self.digest(path)!=digest:
+                raise RuntimeError("La copia cambió; no se eliminará.")
+            path.unlink()
+            self.items.pop()
+            return path.name
+
+class PermissionSet:
+    """Session-only capabilities. Deny by default; no model access to grants."""
+    def __init__(self):
+        self.allowed=set()
+        self.lock=threading.Lock()
+    def set(self, name, enabled):
+        if name not in ("web","camera","screen","files","apps"):
+            raise ValueError("Permiso desconocido.")
+        with self.lock:
+            if enabled:
+                self.allowed.add(name)
+            else:
+                self.allowed.discard(name)
+    def has(self,name):
+        with self.lock:
+            return name in self.allowed
+    def clear(self):
+        with self.lock:
+            self.allowed.clear()
+
+# Built-in extensions only; importing arbitrary downloaded Python is not allowed.
+SKILLS = {
+    "Estudio": "Resume y explica paso a paso, con ejemplos y sin inventar fuentes.",
+    "Programación": "Explica el código, identifica errores y sugiere pruebas. No ejecutes órdenes.",
+    "Redacción": "Redacta en español natural, preservando los hechos aportados.",
+    "Productividad": "Organiza una lista de tareas realizable y priorizada.",
+}
