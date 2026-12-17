@@ -6,6 +6,7 @@ import queue
 import subprocess
 import sys
 import threading
+import tempfile
 import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
@@ -70,6 +71,11 @@ def install():
     try:
         if sys.platform != "win32":
             raise RuntimeError("Esta edición requiere Windows.")
+        temp = Path(tempfile.gettempdir()).resolve()
+        if ROOT == temp or temp in ROOT.parents or any(".zip." in p.lower() or p.lower().endswith(".zip") for p in ROOT.parts):
+            raise RuntimeError("Estás abriendo JARVIS desde un ZIP o una carpeta temporal. Cierra el instalador, pulsa Extraer todo en el ZIP y abre INSTALAR_JARVIS.pyw desde la carpeta extraída.")
+        if not (ROOT / "ui.py").is_file() or not (ROOT / "JARVIS_LOCAL.pyw").is_file():
+            raise RuntimeError("Faltan archivos del proyecto. Extrae todo el ZIP antes de instalar.")
         events.put(("status", "Buscando Python 3.12 o 3.11 instalado…"))
         command = find_python()
         if command is None:
@@ -94,20 +100,32 @@ def install():
         if check.returncode:
             subprocess.run([str(PY), "-m", "ensurepip", "--upgrade"], cwd=ROOT,
                            creationflags=subprocess.CREATE_NO_WINDOW, check=True)
-        events.put(("status", "Instalando dependencias. Se necesita conexión a Internet…"))
+        events.put(("status", "Instalando interfaz y audio esenciales…"))
         with LOG.open("w", encoding="utf-8") as log:
-            subprocess.run([str(PY), "-m", "pip", "install", "-r",
-                            str(ROOT / "requirements.txt"), "faster-whisper"],
-                           cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
-                           creationflags=subprocess.CREATE_NO_WINDOW, check=True)
-            events.put(("status", "Comprobando importaciones y cliente local…"))
-            subprocess.run([str(PY), "-m", "unittest", "test_local_chat"],
-                           cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
-                           creationflags=subprocess.CREATE_NO_WINDOW, check=True)
-            subprocess.run([str(PY), "-c", "import ui, sounddevice, faster_whisper, win32com.client"],
-                           cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
-                           creationflags=subprocess.CREATE_NO_WINDOW, check=True)
-        events.put(("done", "Dependencias instaladas y pruebas básicas superadas."))
+            def step(args, check=True):
+                return subprocess.run([str(PY), *args], cwd=ROOT, stdout=log,
+                                      stderr=subprocess.STDOUT,
+                                      creationflags=subprocess.CREATE_NO_WINDOW, check=check)
+            # Local entry point does not import the cloud or browser automation stack.
+            step(["-m", "pip", "install", "PyQt6", "psutil", "numpy", "sounddevice", "pillow", "pywin32"])
+            events.put(("status", "Comprobando interfaz y conversación local…"))
+            step(["-m", "unittest", "test_local_chat"])
+            step(["-c", "import ui, sounddevice, win32com.client"])
+            events.put(("status", "Instalando reconocimiento de voz opcional (Whisper)…"))
+            optional = step(["-m", "pip", "install", "faster-whisper"], check=False)
+            voice_ok = optional.returncode == 0 and step(["-c", "import faster_whisper"], check=False).returncode == 0
+        if voice_ok:
+            events.put(("done", "Interfaz y dependencias de voz instaladas. Pruebas básicas del cliente superadas."))
+        else:
+            events.put(("done", "Conversación escrita disponible. Whisper falló; consulta el registro para reparar la voz."))
+    except subprocess.CalledProcessError:
+        try:
+            lines = LOG.read_text(encoding="utf-8", errors="replace").splitlines()
+            errors = [line for line in lines if "ERROR:" in line or "Error:" in line]
+            detail = "\n".join((errors or lines)[-5:])[-850:]
+        except OSError:
+            detail = "No se generó registro."
+        events.put(("error", "Falló un paso de instalación.\n" + detail))
     except Exception as exc:
         events.put(("error", str(exc)))
 
@@ -147,7 +165,7 @@ def poll():
 
 app = tk.Tk()
 app.title("JARVIS — Instalación local")
-app.geometry("580x415")
+app.geometry("580x465")
 app.resizable(False, False)
 panel = ttk.Frame(app, padding=24)
 panel.pack(fill="both", expand=True)
@@ -162,6 +180,13 @@ install_button = ttk.Button(panel, text="Instalar / reparar dependencias", comma
 install_button.pack(fill="x", pady=4)
 launch_button = ttk.Button(panel, text="Abrir JARVIS local", command=launch, state="normal" if PYW.exists() else "disabled")
 launch_button.pack(fill="x", pady=4)
+def open_log():
+    if LOG.exists():
+        os.startfile(str(LOG))
+    else:
+        messagebox.showinfo("Registro", "Todavía no existe el registro de instalación.")
+
+ttk.Button(panel, text="Ver registro de instalación", command=open_log).pack(fill="x", pady=4)
 ttk.Label(panel, text="Créditos: Shadelight y FatihMakes · CC BY-NC 4.0").pack(anchor="w", pady=10)
 app.after(150, poll)
 app.mainloop()
