@@ -178,6 +178,12 @@ class LocalChat:
             self.history = (self.history + [{"role": "user", "content": text}, {"role": "assistant", "content": answer}])[-8:]
             return answer
 
+    def restore_history(self,turns):
+        cleaned=clean_turns(turns)
+        with self._lock:
+            self.history=bounded_history(cleaned)[-8:]
+            return len(self.history)//2
+
     def reset(self):
         with self._lock:
             self.history.clear()
@@ -707,7 +713,7 @@ def read_extension(path):
 
 
 # Preferences contain no secrets, microphone permissions or private notes.
-PREF_DEFAULTS={"model":"","voice":True,"neural":False,"avatar":False,"light":False,"input_name":"","output_name":"","language":"es","auto_model":False,"provider":"ollama","stream_voice":True,"arc_core":True,"quiet_start":"","quiet_end":"","briefing":False,"piper_output":"","voice_volume":"100"}
+PREF_DEFAULTS={"model":"","voice":True,"neural":False,"avatar":False,"light":False,"input_name":"","output_name":"","language":"es","auto_model":False,"provider":"ollama","stream_voice":True,"arc_core":True,"quiet_start":"","quiet_end":"","briefing":False,"piper_output":"","voice_volume":"100","accent":"#00d4ff","hud_fps":"30"}
 def normalize_preferences(data):
     data=data if isinstance(data,dict) else {}
     result=dict(PREF_DEFAULTS)
@@ -723,6 +729,8 @@ def normalize_preferences(data):
         result["voice_volume"]=str(max(0,min(100,int(result["voice_volume"]))))
     except ValueError:
         result["voice_volume"]="100"
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}",result["accent"]): result["accent"]="#00d4ff"
+    if result["hud_fps"] not in ("15","30","45","60"): result["hud_fps"]="30"
     if not valid_quiet_hours(result["quiet_start"],result["quiet_end"]):
         result["quiet_start"]=result["quiet_end"]=""
     if result["provider"] not in LOCAL_PROVIDERS:
@@ -1525,3 +1533,59 @@ class EchoReference:
             self.references=[x for x in self.references if now-x[0]<.35]
             return any(.025*out_level<=level<=1.25*out_level and cosine(signature,output)>.985
                 for _,output,out_level in self.references)
+
+
+def layout_rect(area,mode):
+    """Split a monitor work area, excluding the taskbar."""
+    l,t,r,b=map(int,area)
+    w,h=r-l,b-t
+    if w<200 or h<200: raise ValueError("Área de trabajo inválida.")
+    midx=l+w//2
+    midy=t+h//2
+    layouts={"left":(l,t,midx,b),"right":(midx,t,r,b),
+        "top":(l,t,r,midy),"bottom":(l,midy,r,b),
+        "top_left":(l,t,midx,midy),"top_right":(midx,t,r,midy),
+        "bottom_left":(l,midy,midx,b),"bottom_right":(midx,midy,r,b)}
+    if mode not in layouts: raise ValueError("Distribución inválida.")
+    return layouts[mode]
+
+def checked_window_layout(row,mode,list_windows=None,adapter=None):
+    if mode not in ("left","right","top","bottom","top_left","top_right","bottom_left","bottom_right"):
+        raise ValueError("Distribución inválida.")
+    keys=("hwnd","pid","created")
+    current=next((x for x in (list_windows or visible_windows)() if all(x.get(k)==row.get(k) for k in keys)),None)
+    if current is None: return {"status":"failed","detail":"La ventana seleccionada ya no coincide."}
+    if adapter is None:
+        import win32gui,win32con,win32api
+        class Adapter:
+            def area(self,h):
+                monitor=win32api.MonitorFromWindow(h,win32con.MONITOR_DEFAULTTONEAREST)
+                return win32api.GetMonitorInfo(monitor)["Work"]
+            def apply(self,h,rect):
+                win32gui.ShowWindow(h,win32con.SW_RESTORE)
+                l,t,r,b=rect
+                win32gui.SetWindowPos(h,0,l,t,r-l,b-t,win32con.SWP_NOZORDER|win32con.SWP_NOACTIVATE)
+            def actual(self,h): return win32gui.GetWindowRect(h)
+        adapter=Adapter()
+    try:
+        hwnd=current["hwnd"]
+        target=layout_rect(adapter.area(hwnd),mode)
+        adapter.apply(hwnd,target)
+        time.sleep(.15)
+        actual=adapter.actual(hwnd)
+        verified=len(actual)==4 and all(abs(x-y)<=16 for x,y in zip(actual,target))
+        return {"status":"done" if verified else "unverified","detail":"Distribución comprobada." if verified else "La aplicación no confirmó el tamaño solicitado."}
+    except Exception as exc:
+        return {"status":"failed","detail":str(exc)[:160]}
+
+def format_system_metrics(snapshot):
+    """Report unknown sensors explicitly rather than inventing measurements."""
+    labels=(("cpu","CPU","%"),("mem","RAM","%"),("gpu","GPU","%"),("vram_usada","VRAM usada","MB"),("vram_total","VRAM total","MB"),("tmp","Temperatura del sensor","°C"))
+    lines=[]
+    for key,label,unit in labels:
+        v=snapshot.get(key)
+        if isinstance(v,(int,float)) and math.isfinite(v) and v>=0:
+            lines.append(f"{label}: {v:.1f} {unit}")
+        else:
+            lines.append(label+": no disponible")
+    return "\n".join(lines)

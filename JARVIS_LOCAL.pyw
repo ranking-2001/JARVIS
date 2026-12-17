@@ -18,7 +18,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing, EchoReference, audio_signature
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing, EchoReference, audio_signature, checked_window_layout, format_system_metrics
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -45,8 +45,11 @@ def main():
     upstream.MainWindow._init_dictado = lambda self, cfg: None
     hud = upstream.JarvisUI("face.png")
     window = hud._win
-    window.setWindowTitle("JARVIS 8.4 · MARK IX | Voz local (preview)")
+    window.setWindowTitle("JARVIS 8.5 · MARK IX | Voz local (preview)")
     prefs=load_preferences()
+    old_palette=upstream.current_palette()
+    if upstream.apply_ui_accent(prefs["accent"]):
+        upstream.retheme_all_widgets(old_palette,upstream.current_palette())
     chat = create_local_chat(prefs['provider'],prefs['model'] or ('qwen3.5:2b' if prefs['provider']=='ollama' else ''))
     signals = Signals()
     signals.audio_level.connect(lambda value: setattr(window.hud,"audio_level",value))
@@ -153,7 +156,7 @@ def main():
     skill = {"name": "", "instruction": ""}
     def gaming_mode(value):
         game["on"] = value
-        window.hud._tmr.setInterval(100 if value else 33)
+        window.hud._tmr.setInterval(100 if value else round(1000/int(prefs["hud_fps"])))
         hud.write_log("SYS: Modo ligero activo (10 FPS y voz de sistema)." if value else "SYS: Modo visual normal.")
     gaming.toggled.connect(gaming_mode)
     neural.toggled.connect(lambda value: speech.update(neural=value))
@@ -170,9 +173,10 @@ def main():
     neural.setChecked(prefs["neural"])
     avatar.setChecked(prefs["avatar"])
     gaming.setChecked(prefs["light"])
+    gaming_mode(prefs["light"])
     def save_current_preferences():
         try:
-            save_preferences({"model":selected["model"],"voice":voice.isChecked(),"neural":neural.isChecked(),"avatar":avatar.isChecked(),"light":gaming.isChecked(),"input_name":input_device.currentText() if input_device.currentData() is not None else "","output_name":output_device.currentText() if output_device.currentData() is not None else "","language":recognizer["language"],"auto_model":prefs["auto_model"],"provider":selected["provider"],"stream_voice":stream_voice.isChecked(),"arc_core":arc.isChecked(),"quiet_start":prefs["quiet_start"],"quiet_end":prefs["quiet_end"],"briefing":prefs["briefing"],"piper_output":prefs["piper_output"],"voice_volume":prefs["voice_volume"]})
+            save_preferences({"model":selected["model"],"voice":voice.isChecked(),"neural":neural.isChecked(),"avatar":avatar.isChecked(),"light":gaming.isChecked(),"input_name":input_device.currentText() if input_device.currentData() is not None else "","output_name":output_device.currentText() if output_device.currentData() is not None else "","language":recognizer["language"],"auto_model":prefs["auto_model"],"provider":selected["provider"],"stream_voice":stream_voice.isChecked(),"arc_core":arc.isChecked(),"quiet_start":prefs["quiet_start"],"quiet_end":prefs["quiet_end"],"briefing":prefs["briefing"],"piper_output":prefs["piper_output"],"voice_volume":prefs["voice_volume"],"accent":prefs["accent"],"hud_fps":prefs["hud_fps"]})
         except OSError as exc:
             hud.write_log("ERR: Preferencias: "+str(exc)[:100])
     def finish_ui():
@@ -183,7 +187,7 @@ def main():
         for widget in (mic, model, provider, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled, stream_voice):
             widget.setEnabled(True)
         hud.set_state("SLEEPING")
-        window.setWindowTitle("JARVIS 8.4 · MARK IX | Voz local (preview)")
+        window.setWindowTitle("JARVIS 8.5 · MARK IX | Voz local (preview)")
     signals.finished.connect(finish_ui)
 
     def update_models(names):
@@ -722,7 +726,7 @@ def main():
     signals.standby.connect(standby_view)
 
     def wake_view():
-        window.setWindowTitle("JARVIS 8.4 · conversación activa")
+        window.setWindowTitle("JARVIS 8.5 · conversación activa")
         wake.blockSignals(True)
         wake.setChecked(False)
         wake.blockSignals(False)
@@ -1466,7 +1470,7 @@ def main():
             if QMessageBox.question(window,"Guardar conversación",f"¿Guardar {len(turns)//2} turnos de texto cifrados en este equipo?")==QMessageBox.StandardButton.Yes:
                 extra(lambda: hud.write_log("SYS: Conversación guardada · "+store.archive_conversation(title,turns)))
 
-    def archive_picker(delete=False):
+    def archive_picker(delete=False,resume=False):
         if not need_store(): return
         rows=store.conversation_titles()
         if not rows:
@@ -1480,9 +1484,15 @@ def main():
             if QMessageBox.question(window,"Eliminar conversación","¿Eliminar el archivo seleccionado?")==QMessageBox.StandardButton.Yes:
                 extra(lambda: hud.write_log("SYS: Conversación eliminada." if store.delete_conversation(ident) else "SYS: No encontrada."))
         else:
+            if resume and QMessageBox.question(window,"Recuperar conversación","¿Sustituir el contexto actual por los últimos turnos guardados? Se utilizarán para las próximas respuestas locales.")!=QMessageBox.StandardButton.Yes:
+                return
             def work():
                 turns=store.restore_conversation(ident)
                 if turns is None: raise RuntimeError("No encontrada.")
+                if resume:
+                    count=chat.restore_history(turns)
+                    archive["turns"].clear()
+                    hud.write_log(f"SYS: {count} turnos recuperados en el contexto local.")
                 signals.report.emit("Conversación guardada","\n\n".join(("Tú: " if v["role"]=="user" else "JARVIS: ")+v["content"] for v in turns))
             extra(work)
 
@@ -1590,6 +1600,50 @@ def main():
         except Exception as exc:
             QMessageBox.warning(window,"Audio",str(exc)[:180])
 
+    def arrange_window():
+        if not allow("apps","Consultar ventanas abiertas y reorganizar únicamente la seleccionada."):
+            return
+        try:
+            rows=visible_windows()
+            if not rows:
+                QMessageBox.information(window,"Ventanas","No hay ventanas externas disponibles.")
+                return
+            labels=[f"{i+1}. {row['app']} · {row['title']}" for i,row in enumerate(rows)]
+            choice,ok=QInputDialog.getItem(window,"Distribución de pantalla","Selecciona ventana:",labels,0,False)
+            if not ok: return
+            modes={"Mitad izquierda":"left","Mitad derecha":"right","Mitad superior":"top","Mitad inferior":"bottom","Cuarto superior izquierdo":"top_left","Cuarto superior derecho":"top_right","Cuarto inferior izquierdo":"bottom_left","Cuarto inferior derecho":"bottom_right"}
+            label,ok=QInputDialog.getItem(window,"Distribución de pantalla","Posición en el monitor actual:",list(modes),0,False)
+            if not ok: return
+            row=rows[labels.index(choice)]
+            if QMessageBox.question(window,"Confirmar distribución",label+" · "+row["app"]+" ¿Continuar?")!=QMessageBox.StandardButton.Yes: return
+            def work():
+                result=checked_window_layout(row,modes[label])
+                signals.report.emit("Distribución de pantalla",result["detail"])
+                hud.write_log("SYS: "+result["status"]+" · "+result["detail"])
+            extra(work)
+        except Exception as exc:
+            QMessageBox.warning(window,"Distribución",str(exc)[:180])
+
+    def hud_settings():
+        from PyQt6.QtWidgets import QColorDialog
+        from PyQt6.QtGui import QColor
+        color=QColorDialog.getColor(QColor(prefs["accent"]),window,"Color del HUD")
+        if color.isValid():
+            old=upstream.current_palette()
+            if upstream.apply_ui_accent(color.name()):
+                upstream.retheme_all_widgets(old,upstream.current_palette())
+                prefs["accent"]=color.name()
+        rates=["15","30","45","60"]
+        fps,ok=QInputDialog.getItem(window,"Animaciones","Fotogramas por segundo (objetivo):",rates,rates.index(prefs["hud_fps"]),False)
+        if ok: prefs["hud_fps"]=fps
+        gaming_mode(gaming.isChecked())
+        save_current_preferences()
+
+    def hardware_report():
+        def work():
+            signals.report.emit("Diagnóstico de sensores",format_system_metrics(upstream._metrics.snapshot()))
+        extra(work)
+
     def prepare_wake():
         if QMessageBox.question(window,"Activación ligera","¿Preparar OpenWakeWord y el modelo local Hey JARVIS? No se activa el micrófono durante la instalación.")!=QMessageBox.StandardButton.Yes:
             return
@@ -1646,12 +1700,12 @@ def main():
 
     menu = QMenu(tools)
     for label, fn in [
-        ("Activar/desactivar historial temporal",toggle_archive), ("Guardar conversación",save_archive), ("Ver conversaciones guardadas",lambda:archive_picker()), ("Eliminar conversación guardada",lambda:archive_picker(True)), ("Crear agente especializado",new_specialist), ("Ejecutar/continuar agente",lambda:specialist_picker("run")), ("Ver tarea de agente",lambda:specialist_picker("view")), ("Cancelar tarea de agente",lambda:specialist_picker("cancel")), ("Eliminar tarea de agente",lambda:specialist_picker("delete")), ("Guardar nota privada",remember), ("Ver notas",list_notes), ("Editar nota",edit_note), ("Buscar notas relevantes",search_notes), ("Eliminar nota",forget),
+        ("Activar/desactivar historial temporal",toggle_archive), ("Guardar conversación",save_archive), ("Ver conversaciones guardadas",lambda:archive_picker()), ("Continuar conversación guardada",lambda:archive_picker(resume=True)), ("Eliminar conversación guardada",lambda:archive_picker(True)), ("Crear agente especializado",new_specialist), ("Ejecutar/continuar agente",lambda:specialist_picker("run")), ("Ver tarea de agente",lambda:specialist_picker("view")), ("Cancelar tarea de agente",lambda:specialist_picker("cancel")), ("Eliminar tarea de agente",lambda:specialist_picker("delete")), ("Guardar nota privada",remember), ("Ver notas",list_notes), ("Editar nota",edit_note), ("Buscar notas relevantes",search_notes), ("Eliminar nota",forget),
         ("Crear recordatorio",schedule), ("Rutina semanal",weekly_reminder), ("Rutina mensual",monthly_reminder), ("Horario de silencio",quiet_settings), ("Resumen del día",show_briefing), ("Activar/desactivar resumen al abrir",toggle_briefing), ("Ver recordatorios",list_reminders), ("Cancelar recordatorio",cancel_reminder),
         ("Investigar en Wikipedia",research_topic), ("Analizar documento / PDF / Word",document), ("Preparar lector PDF",prepare_pdf),
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
-        ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app), ("Control de ventanas abiertas",window_control),
+        ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app), ("Control de ventanas abiertas",window_control), ("Dividir pantalla",arrange_window), ("Personalizar HUD",hud_settings), ("Diagnóstico GPU y sensores",hardware_report),
         ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Probar motor local",engine_test), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Investigación por fases y citas",verified_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Volumen y salida Piper",audio_settings), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)

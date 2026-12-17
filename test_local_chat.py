@@ -513,5 +513,37 @@ class EchoReferenceTests(unittest.TestCase):
         self.assertEqual(normalize_preferences({"voice_volume":"-5"})["voice_volume"],"0")
         self.assertEqual(normalize_preferences({"voice_volume":"invalid"})["voice_volume"],"100")
 
+class DesktopAndHistoryTests(unittest.TestCase):
+    def test_restore_context(self):
+        from core.local_chat import LocalChat
+        chat=LocalChat("local")
+        self.assertEqual(chat.restore_history([{"role":"user","content":"Mi tema"},{"role":"assistant","content":"Respuesta"}]),1)
+        self.assertEqual(chat.history[0]["content"],"Mi tema")
+        chat.reset()
+        self.assertEqual(chat.history,[])
+    def test_layout_negative_coordinates(self):
+        from core.local_chat import layout_rect
+        self.assertEqual(layout_rect((-1920,0,0,1040),"right"),(-960,0,0,1040))
+        self.assertEqual(layout_rect((0,0,1920,1040),"bottom_right"),(960,520,1920,1040))
+        with self.assertRaises(ValueError): layout_rect((0,0,100,100),"left")
+    def test_checked_layout(self):
+        from core.local_chat import checked_window_layout
+        row={"hwnd":9,"pid":2,"created":3}
+        class Adapter:
+            def area(self,h): return (0,0,1920,1040)
+            def apply(self,h,rect): self.rect=rect
+            def actual(self,h): return self.rect
+        self.assertEqual(checked_window_layout(row,"left",lambda:[row],Adapter())["status"],"done")
+        self.assertEqual(checked_window_layout(row,"left",lambda:[],Adapter())["status"],"failed")
+    def test_unknown_sensor(self):
+        from core.local_chat import format_system_metrics
+        self.assertIn("GPU: no disponible",format_system_metrics({"cpu":10,"gpu":-1}))
+    def test_hud_preferences(self):
+        from core.local_chat import normalize_preferences
+        prefs=normalize_preferences({"accent":"#ff0033","hud_fps":"45"})
+        self.assertEqual(prefs["accent"],"#ff0033")
+        self.assertEqual(prefs["hud_fps"],"45")
+        self.assertEqual(normalize_preferences({"accent":"bad"})["accent"],"#00d4ff")
+
 if __name__ == "__main__":
     unittest.main()
