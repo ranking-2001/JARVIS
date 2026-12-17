@@ -36,6 +36,17 @@ def fetch(url, limit=LIMIT):
         raise RuntimeError("Respuesta demasiado grande.")
     return data
 
+def require_green_ci(sha):
+    """Only apply a branch head whose public CI completed successfully."""
+    url=API+"/actions/runs?head_sha="+sha+"&event=push&per_page=20"
+    try:
+        runs=json.loads(fetch(url)).get("workflow_runs",[])
+    except Exception as exc:
+        raise RuntimeError("No se pudo verificar el estado de las pruebas de GitHub. No se aplicará código sin verificar.") from exc
+    matching=[r for r in runs if r.get("head_sha")==sha and r.get("name")=="JARVIS local checks"]
+    if not any(r.get("status")=="completed" and r.get("conclusion")=="success" for r in matching):
+        raise RuntimeError("Esta revisión todavía no tiene las comprobaciones de GitHub superadas. Se conserva tu instalación.")
+
 def git_hash(data):
     return hashlib.sha1(("blob %d" % len(data)).encode() + b"\0" + data).hexdigest()
 
@@ -90,6 +101,8 @@ def update(root):
             if not changed:
                 events.put(("done", "Ya tienes la última versión. No se modificó nada."))
                 return
+            events.put(("status", "Verificando pruebas publicadas en GitHub…"))
+            require_green_ci(sha)
             # Verify the exact incoming core and tests before replacing anything.
             exe = root / ".venv-local" / "Scripts" / "python.exe"
             if not exe.is_file():
@@ -160,7 +173,7 @@ GROUPS = (
     ('03  /  SISTEMA Y MANTENIMIENTO', 'Actualizaciones, diagnóstico y herramientas locales.', (
         ('Buscar actualizaciones', 'update'), ('Ver diagnóstico', 'log'),
         ('Copias del programa', 'copies'), ('Reiniciar centro', 'restart'),
-        ('Reparar JARVIS', 'repair'), ('Cambiar carpeta de JARVIS', 'choose'), ('Inicio con Windows (opcional)', 'startup'))),
+        ('Reparar JARVIS', 'repair'), ('Cambiar carpeta de JARVIS', 'choose'), ('Inicio con Windows (opcional)', 'startup'), ('Crear acceso directo', 'shortcut'))),
 )
 
 
@@ -259,12 +272,12 @@ def build_center(manager, root, *, version, startup_enabled):
 
     hero = card(body)
     hero.pack(fill='x',pady=(0,10))
-    label(hero,'NUEVA GENERACIÓN  /  7.0',size=10,color=CYAN,bold=True).pack(fill='x')
+    label(hero,'NUEVA GENERACIÓN  /  8.2',size=10,color=CYAN,bold=True).pack(fill='x')
     label(hero,'Tu asistente, en evolución',size=19,bold=True).pack(fill='x',pady=(4,3))
-    desc = label(hero,'Abre JARVIS 7 con la interfaz de Shadelight. Se conserva tu instalación anterior.',color=MUTED,wraplength=560)
+    desc = label(hero,'Abre JARVIS 8 con la interfaz de Shadelight. Se conserva tu instalación anterior.',color=MUTED,wraplength=560)
     desc.pack(fill='x',pady=(0,12))
     hero.bind('<Configure>',lambda e:desc.configure(wraplength=max(220,e.width-36)))
-    button(hero,'Abrir JARVIS 7',manager.launch,True).pack(fill='x')
+    button(hero,'Abrir JARVIS 8',manager.launch,True).pack(fill='x')
     for heading, hint, actions in GROUPS:
         group=card(body)
         group.pack(fill='x',pady=(0,10))
@@ -327,7 +340,7 @@ class Manager:
         self.proc = None
         self.updating = False
         self.status = tk.StringVar(value="Preparado · Micrófono apagado")
-        build_center(self, root, version="7.0 · SHADELIGHT", startup_enabled=lambda: False)
+        build_center(self, root, version="8.2 · SHADELIGHT", startup_enabled=lambda: False)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.controls()
         self.root.after(150, self.poll)
@@ -448,6 +461,34 @@ class Manager:
             os.startfile(str(folder))
         else:
             messagebox.showinfo("Copias", "Se creará una copia antes de aplicar cambios.")
+
+    def shortcut(self):
+        if self.updating or self.proc or not self.ready():
+            return
+        python=self.folder/".venv-local"/"Scripts"/"python.exe"
+        pythonw=self.folder/".venv-local"/"Scripts"/"pythonw.exe"
+        script=self.folder/"ACTUALIZAR_JARVIS.pyw"
+        if not python.is_file() or not pythonw.is_file() or not script.is_file():
+            messagebox.showwarning("Acceso directo","No se encontró la instalación completa.")
+            return
+        if not messagebox.askyesno("Acceso directo","¿Crear un acceso a este centro de control en tu escritorio? No sustituye otros accesos de JARVIS."):
+            return
+        code=(
+            "import sys, subprocess; from pathlib import Path; import win32com.client; "
+            "shell=win32com.client.Dispatch('WScript.Shell'); "
+            "path=Path(shell.SpecialFolders('Desktop'))/'JARVIS 8 - Centro de control.lnk'; "
+            "assert not path.exists(), 'Ya existe el acceso directo'; "
+            "link=shell.CreateShortcut(str(path)); link.TargetPath=sys.argv[1]; "
+            "link.Arguments=subprocess.list2cmdline([sys.argv[2]]); "
+            "link.WorkingDirectory=sys.argv[3]; link.Description='Centro local de JARVIS'; "
+            "link.Save(); print(str(path))")
+        try:
+            result=subprocess.run([str(python),"-c",code,str(pythonw),str(script),str(self.folder)],capture_output=True,text=True,timeout=15,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+            if result.returncode:
+                raise RuntimeError((result.stderr or "No se pudo crear el acceso")[-400:])
+            self.status.set("Acceso directo creado en el escritorio.")
+        except Exception as exc:
+            messagebox.showerror("Acceso directo",str(exc))
 
     def startup(self):
         if self.updating or self.proc or not self.ready():
