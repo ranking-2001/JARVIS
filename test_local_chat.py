@@ -496,5 +496,22 @@ class MonthlyAndQuietTests(unittest.TestCase):
             store.create_specialist_job("Estudio","Preparar tema")
             self.assertIn("Tareas de agentes pendientes: 1",daily_briefing(store))
 
+class EchoReferenceTests(unittest.TestCase):
+    def test_spectral_match_expires(self):
+        from core.local_chat import EchoReference
+        now=[0.0]
+        echo=EchoReference(clock=lambda:now[0])
+        echo.note((1.,0.,0.),.1)
+        self.assertTrue(echo.matches((1.,0.,0.),.03))
+        self.assertFalse(echo.matches((0.,1.,0.),.03))
+        self.assertFalse(echo.matches((1.,0.,0.),.3))
+        now[0]=.4
+        self.assertFalse(echo.matches((1.,0.,0.),.03))
+    def test_volume_preferences(self):
+        from core.local_chat import normalize_preferences
+        self.assertEqual(normalize_preferences({"voice_volume":"200"})["voice_volume"],"100")
+        self.assertEqual(normalize_preferences({"voice_volume":"-5"})["voice_volume"],"0")
+        self.assertEqual(normalize_preferences({"voice_volume":"invalid"})["voice_volume"],"100")
+
 if __name__ == "__main__":
     unittest.main()

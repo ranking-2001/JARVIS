@@ -707,7 +707,7 @@ def read_extension(path):
 
 
 # Preferences contain no secrets, microphone permissions or private notes.
-PREF_DEFAULTS={"model":"","voice":True,"neural":False,"avatar":False,"light":False,"input_name":"","output_name":"","language":"es","auto_model":False,"provider":"ollama","stream_voice":True,"arc_core":True,"quiet_start":"","quiet_end":"","briefing":False}
+PREF_DEFAULTS={"model":"","voice":True,"neural":False,"avatar":False,"light":False,"input_name":"","output_name":"","language":"es","auto_model":False,"provider":"ollama","stream_voice":True,"arc_core":True,"quiet_start":"","quiet_end":"","briefing":False,"piper_output":"","voice_volume":"100"}
 def normalize_preferences(data):
     data=data if isinstance(data,dict) else {}
     result=dict(PREF_DEFAULTS)
@@ -719,6 +719,10 @@ def normalize_preferences(data):
             result[k]=value[:250]
     if result["model"].endswith("-cloud") or ":cloud" in result["model"]:
         result["model"]=""
+    try:
+        result["voice_volume"]=str(max(0,min(100,int(result["voice_volume"]))))
+    except ValueError:
+        result["voice_volume"]="100"
     if not valid_quiet_hours(result["quiet_start"],result["quiet_end"]):
         result["quiet_start"]=result["quiet_end"]=""
     if result["provider"] not in LOCAL_PROVIDERS:
@@ -1482,3 +1486,42 @@ def daily_briefing(store,now=None):
     lines.append(f"Tareas de agentes pendientes: {len(pending)}")
     for p,phase in pending[:10]: lines.append(f"{p} · {phase}/3 fases")
     return "\n".join(lines)
+
+
+def audio_signature(samples,rate):
+    """Short-lived spectrum descriptor; does not store raw microphone audio."""
+    import numpy as np
+    x=np.asarray(samples,dtype=np.float32).reshape(-1)
+    if len(x)<64 or rate<8000: return (),0.0
+    rms=float(np.sqrt(np.mean(x*x)))
+    if not math.isfinite(rms) or rms<.002: return (),0.0
+    power=np.abs(np.fft.rfft(x*np.hanning(len(x))))**2
+    freq=np.fft.rfftfreq(len(x),1/rate)
+    bands=(100,250,450,700,1100,1700,2500,3500,5000,7000)
+    v=[float(power[(freq>=a)&(freq<b)].sum()) for a,b in zip(bands,bands[1:])]
+    total=sum(v)
+    return (tuple(math.sqrt(y/total) for y in v),rms) if total>0 else ((),0.0)
+
+class EchoReference:
+    """Experimental spectral echo rejection, not acoustic echo cancellation.
+    Keep only short-lived output descriptors and never microphone recordings.
+    """
+    def __init__(self,clock=None):
+        self.clock=clock or time.monotonic
+        self.lock=threading.Lock()
+        self.references=[]
+    def reset(self):
+        with self.lock: self.references.clear()
+    def note(self,signature,level):
+        if not signature or level<.002: return
+        now=self.clock()
+        with self.lock:
+            self.references=[x for x in self.references if now-x[0]<.35][-12:]
+            self.references.append((now,tuple(signature),level))
+    def matches(self,signature,level):
+        if not signature or level<.002: return False
+        now=self.clock()
+        with self.lock:
+            self.references=[x for x in self.references if now-x[0]<.35]
+            return any(.025*out_level<=level<=1.25*out_level and cosine(signature,output)>.985
+                for _,output,out_level in self.references)

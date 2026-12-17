@@ -18,7 +18,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing, EchoReference, audio_signature
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -45,7 +45,7 @@ def main():
     upstream.MainWindow._init_dictado = lambda self, cfg: None
     hud = upstream.JarvisUI("face.png")
     window = hud._win
-    window.setWindowTitle("JARVIS 8.3 · MARK IX | Voz local (preview)")
+    window.setWindowTitle("JARVIS 8.4 · MARK IX | Voz local (preview)")
     prefs=load_preferences()
     chat = create_local_chat(prefs['provider'],prefs['model'] or ('qwen3.5:2b' if prefs['provider']=='ollama' else ''))
     signals = Signals()
@@ -146,6 +146,8 @@ def main():
     barge={"enabled":False}
     repeat_wake={"enabled":False}
     barge_hit=threading.Event()
+    echo=EchoReference()
+    piper_device={"index":None}
     permissions = PermissionSet()
     copies = CopyUndo()
     skill = {"name": "", "instruction": ""}
@@ -170,7 +172,7 @@ def main():
     gaming.setChecked(prefs["light"])
     def save_current_preferences():
         try:
-            save_preferences({"model":selected["model"],"voice":voice.isChecked(),"neural":neural.isChecked(),"avatar":avatar.isChecked(),"light":gaming.isChecked(),"input_name":input_device.currentText() if input_device.currentData() is not None else "","output_name":output_device.currentText() if output_device.currentData() is not None else "","language":recognizer["language"],"auto_model":prefs["auto_model"],"provider":selected["provider"],"stream_voice":stream_voice.isChecked(),"arc_core":arc.isChecked(),"quiet_start":prefs["quiet_start"],"quiet_end":prefs["quiet_end"],"briefing":prefs["briefing"]})
+            save_preferences({"model":selected["model"],"voice":voice.isChecked(),"neural":neural.isChecked(),"avatar":avatar.isChecked(),"light":gaming.isChecked(),"input_name":input_device.currentText() if input_device.currentData() is not None else "","output_name":output_device.currentText() if output_device.currentData() is not None else "","language":recognizer["language"],"auto_model":prefs["auto_model"],"provider":selected["provider"],"stream_voice":stream_voice.isChecked(),"arc_core":arc.isChecked(),"quiet_start":prefs["quiet_start"],"quiet_end":prefs["quiet_end"],"briefing":prefs["briefing"],"piper_output":prefs["piper_output"],"voice_volume":prefs["voice_volume"]})
         except OSError as exc:
             hud.write_log("ERR: Preferencias: "+str(exc)[:100])
     def finish_ui():
@@ -181,7 +183,7 @@ def main():
         for widget in (mic, model, provider, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled, stream_voice):
             widget.setEnabled(True)
         hud.set_state("SLEEPING")
-        window.setWindowTitle("JARVIS 8.3 · MARK IX | Voz local (preview)")
+        window.setWindowTitle("JARVIS 8.4 · MARK IX | Voz local (preview)")
     signals.finished.connect(finish_ui)
 
     def update_models(names):
@@ -271,6 +273,8 @@ def main():
     def speak_piper(text):
         """Use a prepared local model; no network during speech."""
         import sounddevice as sd
+        if piper_device["index"] is None and prefs["piper_output"]:
+            piper_device["index"]=next((i for i,d in enumerate(sd.query_devices()) if d["name"]==prefs["piper_output"] and d["max_output_channels"]>0),None)
         model_path = local_data_dir() / "voices" / "es_ES-davefx-medium.onnx"
         if not model_path.is_file():
             raise RuntimeError("Prepara la voz Piper desde Herramientas.")
@@ -287,12 +291,14 @@ def main():
         if cancelled.is_set() or stopping.is_set():
             return
         hud.set_state("SPEAKING")
-        # Neural voice uses the default Windows audio device.
-        with sd.OutputStream(samplerate=sample_rate, channels=1, dtype="float32") as output:
+        samples=samples*(int(prefs["voice_volume"])/100)
+        with sd.OutputStream(samplerate=sample_rate, channels=1, dtype="float32",device=piper_device["index"]) as output:
             for i in range(0, len(samples), 1024):
                 if cancelled.is_set() or stopping.is_set() or barge_hit.is_set():
                     break
                 block=samples[i:i+1024]
+                if barge["enabled"]:
+                    echo.note(*audio_signature(block,sample_rate))
                 signals.audio_level.emit(min(1.0,float(np.sqrt(np.mean(block*block)))*5))
                 signals.mouth_shape.emit(estimated_mouth_shape(text,i/max(1,len(samples))))
                 output.write(block.reshape(-1,1))
@@ -306,7 +312,11 @@ def main():
             with sd.InputStream(samplerate=16000,channels=1,dtype="float32",blocksize=640,device=selected["input"]) as stream:
                 while not done.is_set() and not cancelled.is_set() and not stopping.is_set() and not hud.muted:
                     block,overflow=stream.read(640)
-                    if detector.feed(float(np.sqrt(np.mean(block*block)))):
+                    rms=float(np.sqrt(np.mean(block*block)))
+                    if speech["neural"] and not game["on"] and echo.matches(*audio_signature(block,16000)):
+                        detector.feed(0.)
+                        continue
+                    if detector.feed(rms):
                         barge_hit.set()
                         return
         except Exception as exc:
@@ -315,6 +325,7 @@ def main():
 
     def speak(text):
         barge_hit.clear()
+        echo.reset()
         if not speech["enabled"] or cancelled.is_set() or stopping.is_set():
             return
         done=threading.Event()
@@ -355,7 +366,7 @@ def main():
                         if token.Id == selected["output"]:
                             speaker.AudioOutput = token
                             break
-                speaker.Volume = 100
+                speaker.Volume = int(prefs["voice_volume"])
                 speaker.Rate = -1
                 for token in speaker.GetVoices():
                     try:
@@ -711,7 +722,7 @@ def main():
     signals.standby.connect(standby_view)
 
     def wake_view():
-        window.setWindowTitle("JARVIS 8.3 · conversación activa")
+        window.setWindowTitle("JARVIS 8.4 · conversación activa")
         wake.blockSignals(True)
         wake.setChecked(False)
         wake.blockSignals(False)
@@ -1556,6 +1567,29 @@ def main():
         save_current_preferences()
         hud.write_log("SYS: Resumen al abrir "+("activado" if prefs["briefing"] else "desactivado")+". Solo datos locales.")
 
+    def audio_settings():
+        try:
+            import sounddevice as sd
+            rows=[(d["name"],i) for i,d in enumerate(sd.query_devices()) if d["max_output_channels"]>0]
+            labels=["Predeterminada"]+[f"{name} · {i}" for name,i in rows]
+            initial=next((k+1 for k,(name,_) in enumerate(rows) if name==prefs["piper_output"]),0)
+            choice,ok=QInputDialog.getItem(window,"Salida neuronal Piper","Dispositivo:",labels,initial,False)
+            if not ok: return
+            index=labels.index(choice)
+            if index:
+                name,device=rows[index-1]
+                piper_device["index"]=device
+                prefs["piper_output"]=name
+            else:
+                piper_device["index"]=None
+                prefs["piper_output"]=""
+            volume,ok=QInputDialog.getInt(window,"Volumen de JARVIS","Volumen de sus propias respuestas (0–100):",int(prefs["voice_volume"]),0,100)
+            if ok: prefs["voice_volume"]=str(volume)
+            save_current_preferences()
+            hud.write_log("SYS: Audio de JARVIS configurado.")
+        except Exception as exc:
+            QMessageBox.warning(window,"Audio",str(exc)[:180])
+
     def prepare_wake():
         if QMessageBox.question(window,"Activación ligera","¿Preparar OpenWakeWord y el modelo local Hey JARVIS? No se activa el micrófono durante la instalación.")!=QMessageBox.StandardButton.Yes:
             return
@@ -1618,7 +1652,7 @@ def main():
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
         ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app), ("Control de ventanas abiertas",window_control),
-        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Probar motor local",engine_test), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Investigación por fases y citas",verified_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]:
+        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Probar motor local",engine_test), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Investigación por fases y citas",verified_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Volumen y salida Piper",audio_settings), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)

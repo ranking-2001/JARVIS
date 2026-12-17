@@ -1,4 +1,4 @@
-# JARVIS 8.3 — edición local de Shadelight (preview)
+# JARVIS 8.4 — edición local de Shadelight (preview)
 
 Adaptación personal no comercial de Shadelight JARVIS MARK IX, derivado de FatihMakes. Se mantienen los créditos y las condiciones CC BY-NC 4.0 de LICENSE y NOTICE.md. La rama main original no se modifica.
 
@@ -45,6 +45,13 @@ Inspirada en los contratos de `providers/base.py`, `providers/engine_pipeline.py
 - Control de ventanas visibles de Windows (foco, minimizar, maximizar, restaurar) con selección y confirmación, identidad verificada y comprobación del resultado; no ejecuta órdenes arbitrarias.
 - Investigación por fases con extractos acotados de Wikipedia, verificación literal de citas en código y referencias; la interpretación semántica no queda certificada. La cola usa una conversación aislada, sin recuerdos privados.
 - Recordatorios semanales con días y hora local. Se entregan mientras el HUD está en ejecución; no se instala un servicio nuevo.
+
+## Integración MARK 58 (8.4)
+- Archivo de conversaciones por consentimiento: buffer de hasta 20 turnos de texto directo, guardado manual cifrado, visualización y eliminación. No se archivan automáticamente imágenes ni órdenes, ni se restaura contexto sin una petición posterior.
+- Agentes de texto General, Estudio, Programación y Redacción con tres fases (plan, desarrollo, revisión), checkpoints cifrados, reanudación explícita, cancelación y eliminación. Sin herramientas externas ni ejecución de código.
+- Rutinas mensuales (último día si el mes es corto), horario de silencio que pospone avisos y resumen local opcional al abrir.
+- Control de volumen propio y salida de Piper independiente de SAPI; filtro experimental de similitud espectral de eco con Piper durante interrupción por voz. No es cancelación acústica ni sustituye auriculares. No conserva audio.
+- Los permisos siguen siendo explícitos; el funcionamiento con hardware debe probarse en el equipo.
 
 ## Validación
 Las comprobaciones de GitHub Actions cubren sintaxis, lógica del núcleo, arranque y cierre del HUD offscreen y DPAPI en Windows. Las pruebas de modelo usan respuestas simuladas. El historial de resultados está en la pestaña Actions del repositorio. La edición sigue siendo una preview: no se han probado SAPI, Piper, Whisper, cámara, Ollama real ni hardware del usuario.
