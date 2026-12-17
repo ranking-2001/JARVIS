@@ -1,0 +1,16 @@
+name: JARVIS local checks
+on:
+  push:
+    branches: [jarvis-7-local]
+permissions:
+  contents: read
+jobs:
+  local-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax checks
+        run: python3 -m py_compile JARVIS_LOCAL.pyw ACTUALIZAR_JARVIS.pyw INSTALAR_JARVIS.pyw ui.py core/local_chat.py test_local_chat.py
+      - name: Core tests
+        run: python3 -m unittest -v test_local_chat
