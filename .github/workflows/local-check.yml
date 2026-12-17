@@ -14,3 +14,46 @@ jobs:
         run: python3 -m py_compile JARVIS_LOCAL.pyw ACTUALIZAR_JARVIS.pyw INSTALAR_JARVIS.pyw ui.py core/local_chat.py test_local_chat.py
       - name: Core tests
         run: python3 -m unittest -v test_local_chat
+
+  windows-hud:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install base GUI dependencies
+        run: python -m pip install PyQt6 psutil numpy sounddevice pillow pywin32
+      - name: Test DPAPI and core
+        run: python -m unittest -v test_local_chat
+      - name: Launch Qt HUD offscreen
+        shell: pwsh
+        run: |
+          @'
+          import importlib.machinery
+          import importlib.util
+          import os
+          import tempfile
+          from PyQt6.QtWidgets import QApplication
+          from PyQt6.QtCore import QTimer
+          from core.local_chat import LocalStore
+          from pathlib import Path
+          with tempfile.TemporaryDirectory() as tmp:
+              os.environ["LOCALAPPDATA"] = tmp
+              store = LocalStore(Path(tmp) / "smoke.sqlite")
+              ident = store.remember("Windows DPAPI smoke")
+              assert store.notes() == [(ident, "Windows DPAPI smoke")]
+              app = QApplication([])
+              loader = importlib.machinery.SourceFileLoader("jarvis_local", "JARVIS_LOCAL.pyw")
+              spec = importlib.util.spec_from_loader(loader.name, loader)
+              module = importlib.util.module_from_spec(spec)
+              loader.exec_module(module)
+              module.upstream.MainWindow._init_escritorio = lambda self: None
+              QTimer.singleShot(1500, app.quit)
+              module.main()
+              print("WINDOWS HUD SMOKE OK")
+          '@ | Set-Content -Encoding utf8 smoke_windows.py
+          python smoke_windows.py
