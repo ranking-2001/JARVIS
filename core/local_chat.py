@@ -735,3 +735,144 @@ def multi_source_research(query, include_news=False):
         except Exception:
             pass
     return "\n\n".join(sections)
+
+
+class MobilePairing:
+    """Short-lived explicit phone session, no camera/files/memory or tool calls."""
+    def __init__(self,lifetime=900,clock=None,token=None):
+        import secrets
+        self.clock=clock or time.monotonic
+        self.token=token or secrets.token_urlsafe(24)
+        self.deadline=self.clock()+lifetime
+        self._lock=threading.Lock()
+        self.pending=None
+        self.state="idle"
+        self.reply=""
+        self.closed=False
+
+    def authorized(self,token):
+        import hmac
+        with self._lock:
+            return not self.closed and self.clock()<self.deadline and isinstance(token,str) and hmac.compare_digest(token.encode(),self.token.encode())
+
+    def submit(self,text):
+        if not isinstance(text,str) or not text.strip() or len(text)>1000:
+            raise ValueError("Mensaje de 1 a 1000 caracteres.")
+        with self._lock:
+            if self.closed or self.clock()>=self.deadline or self.state in ("pending","running"):
+                return False
+            self.pending=text.strip()
+            self.reply=""
+            self.state="pending"
+            return True
+
+    def take(self):
+        with self._lock:
+            if self.closed or self.clock()>=self.deadline or self.state!="pending":
+                return None
+            text=self.pending
+            self.pending=None
+            self.state="running"
+            return text
+
+    def finish(self,reply):
+        with self._lock:
+            if not self.closed and self.clock()<self.deadline and self.state=="running":
+                self.reply=str(reply)[:8000]
+                self.state="done"
+
+    def status(self):
+        with self._lock:
+            if self.closed or self.clock()>=self.deadline:
+                return {"state":"expired","reply":""}
+            return {"state":self.state,"reply":self.reply if self.state=="done" else ""}
+
+    def close(self):
+        with self._lock:
+            self.closed=True
+            self.pending=None
+            self.reply=""
+
+MOBILE_PAGE="""<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>JARVIS · Conexión local</title>
+<style>body{background:#0b1019;color:#edf5ff;font:16px system-ui;margin:0;padding:24px;max-width:640px;margin:auto}h1{color:#68e0ee}input,textarea,button{box-sizing:border-box;width:100%;margin:8px 0;padding:13px;border-radius:8px;border:1px solid #293a50;font:inherit;background:#131d2b;color:#edf5ff}button{background:#68e0ee;color:#071923;font-weight:bold}pre{white-space:pre-wrap;word-break:break-word;background:#131d2b;padding:16px;border-radius:8px}small{color:#9bacc2}</style>
+<h1>J.A.R.V.I.S.</h1><p>Conversación local por texto. Cada solicitud necesita aprobación en el ordenador.</p><label>Clave temporal<input id="key" type="password" autocomplete="off"></label><label>Mensaje<textarea id="msg" maxlength="1000" rows="4"></textarea></label><button id="send">Solicitar respuesta</button><button id="refresh">Consultar estado</button><pre id="result">Sesión temporal. Sin cámara, archivos ni memoria del PC.</pre><small>Cierra la sesión desde el ordenador cuando acabes.</small>
+<script src="/app.js"></script></html>"""
+MOBILE_JS="""const q=id=>document.getElementById(id);let timer;
+async function request(path,body){const headers={Authorization:'Bearer '+q('key').value};let options={headers,cache:'no-store'};if(body){options.method='POST';headers['Content-Type']='application/json';options.body=JSON.stringify(body)}const r=await fetch(path,options);if(!r.ok)throw Error('Conexión no autorizada, ocupada o caducada.');return r.json()}
+async function status(){try{const x=await request('/status');q('result').textContent=x.reply||({idle:'Preparado',pending:'Esperando aprobación en el PC',running:'Procesando en el PC',expired:'Sesión caducada',done:'Terminado'}[x.state]||x.state);if(x.state==='pending'||x.state==='running'){clearTimeout(timer);timer=setTimeout(status,2000)}}catch(e){q('result').textContent=e.message}}
+q('refresh').onclick=status;q('send').onclick=async()=>{try{await request('/message',{text:q('msg').value});q('msg').value='';status()}catch(e){q('result').textContent=e.message}};"""
+
+def validate_lan_address(value):
+    import ipaddress
+    ip=ipaddress.IPv4Address(value)
+    if not any(ip in ipaddress.IPv4Network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):
+        raise ValueError("Selecciona una dirección IPv4 privada de tu red local.")
+    return str(ip)
+
+def start_mobile_server(address,cert,key,pairing,port=8765):
+    """Bind only the selected private interface. Require a preconfigured trusted TLS certificate.
+    Never change firewall settings, request elevation, or expose the Ollama endpoint.
+    """
+    import ssl
+    from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+    address=validate_lan_address(address)
+    if not 1024<=port<=65535:
+        raise ValueError("Puerto no permitido.")
+    context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version=ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(str(cert),str(key))
+    class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            self.request.settimeout(8)
+            super().setup()
+        def log_message(self,*args):
+            pass
+        def respond(self,status,data,mime="application/json; charset=utf-8"):
+            if isinstance(data,dict):
+                data=json.dumps(data,ensure_ascii=False).encode()
+            elif isinstance(data,str):
+                data=data.encode()
+            self.send_response(status)
+            self.send_header("Content-Type",mime)
+            self.send_header("Content-Length",str(len(data)))
+            self.send_header("Cache-Control","no-store")
+            self.send_header("X-Content-Type-Options","nosniff")
+            self.send_header("Referrer-Policy","no-referrer")
+            self.send_header("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+            self.end_headers()
+            self.wfile.write(data)
+        def auth(self):
+            raw=self.headers.get("Authorization","")
+            return raw.startswith("Bearer ") and pairing.authorized(raw[7:])
+        def do_GET(self):
+            if self.path=="/":
+                return self.respond(200,MOBILE_PAGE,"text/html; charset=utf-8")
+            if self.path=="/app.js":
+                return self.respond(200,MOBILE_JS,"application/javascript; charset=utf-8")
+            if self.path=="/status" and self.auth():
+                return self.respond(200,pairing.status())
+            return self.respond(401,{"error":"No autorizado"})
+        def do_POST(self):
+            if self.path!="/message" or not self.auth():
+                return self.respond(401,{"error":"No autorizado"})
+            try:
+                n=int(self.headers.get("Content-Length","0"))
+                if not 1<=n<=6000 or self.headers.get("Content-Type")!="application/json":
+                    return self.respond(400,{"error":"Solicitud inválida"})
+                body=json.loads(self.rfile.read(n))
+                ok=pairing.submit(body.get("text") if isinstance(body,dict) else None)
+                return self.respond(200 if ok else 409,{"ok":ok})
+            except (ValueError,TypeError):
+                return self.respond(400,{"error":"Solicitud inválida"})
+    class Server(ThreadingHTTPServer):
+        daemon_threads=True
+        allow_reuse_address=False
+    server=Server((address,port),Handler)
+    try:
+        server.socket=context.wrap_socket(server.socket,server_side=True)
+        thread=threading.Thread(target=server.serve_forever,daemon=True,name="JarvisMobileTLS")
+        thread.start()
+        return server,thread
+    except Exception:
+        server.server_close()
+        raise

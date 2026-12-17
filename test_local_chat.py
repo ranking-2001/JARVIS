@@ -238,5 +238,29 @@ class NewsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             news_headlines("topic",fetch=lambda url:b"<!DOCTYPE foo><rss/>")
 
+class MobileTests(unittest.TestCase):
+    def test_mobile_queue_and_expiry(self):
+        from core.local_chat import MobilePairing
+        now=[0]
+        pair=MobilePairing(lifetime=20,clock=lambda:now[0],token="test-token")
+        self.assertFalse(pair.authorized("bad"))
+        self.assertTrue(pair.authorized("test-token"))
+        self.assertTrue(pair.submit("Hola"))
+        self.assertFalse(pair.submit("Otra"))
+        self.assertEqual(pair.take(),"Hola")
+        self.assertEqual(pair.status()["state"],"running")
+        pair.finish("Respuesta")
+        self.assertEqual(pair.status()["reply"],"Respuesta")
+        now[0]=21
+        self.assertFalse(pair.authorized("test-token"))
+        self.assertEqual(pair.status()["reply"],"")
+        self.assertFalse(pair.submit("Hola"))
+    def test_private_interface_only(self):
+        from core.local_chat import validate_lan_address
+        self.assertEqual(validate_lan_address("192.168.1.12"),"192.168.1.12")
+        for value in ("0.0.0.0","127.0.0.1","8.8.8.8","::1"):
+            with self.assertRaises(ValueError):
+                validate_lan_address(value)
+
 if __name__ == "__main__":
     unittest.main()
