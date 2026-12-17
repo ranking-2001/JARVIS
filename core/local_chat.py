@@ -205,6 +205,8 @@ class LocalStore:
             db.execute("CREATE TABLE IF NOT EXISTS note_vectors (id TEXT NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL, PRIMARY KEY(id,model))")
             db.execute("CREATE TABLE IF NOT EXISTS prompt_extensions (name TEXT PRIMARY KEY, instruction BLOB NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS weekly_reminders (id TEXT PRIMARY KEY, due REAL NOT NULL, body BLOB NOT NULL, weekdays TEXT NOT NULL, hour INTEGER NOT NULL, minute INTEGER NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS conversation_archive (id TEXT PRIMARY KEY, created REAL NOT NULL, title BLOB NOT NULL, turns BLOB NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS specialist_jobs (id TEXT PRIMARY KEY, created REAL NOT NULL, profile TEXT NOT NULL, task BLOB NOT NULL, phase INTEGER NOT NULL DEFAULT 0, outputs BLOB NOT NULL, state TEXT NOT NULL)")
     @staticmethod
     def _protect(text):
         import win32crypt
@@ -221,6 +223,68 @@ class LocalStore:
                 yield db
         finally:
             db.close()
+    def archive_conversation(self, title, turns):
+        cleaned=clean_turns(turns)
+        if not cleaned: raise ValueError("Conversación vacía.")
+        title=title.strip()[:120]
+        if not title: raise ValueError("Escribe un nombre.")
+        ident=uuid.uuid4().hex[:12]
+        with self.connect() as db:
+            db.execute("INSERT INTO conversation_archive VALUES (?,?,?,?)",(ident,time.time(),self.protect(title),self.protect(json.dumps(cleaned,ensure_ascii=False))))
+        return ident
+
+    def conversation_titles(self):
+        with self.connect() as db:
+            return [(i,self.reveal(t),d) for i,t,d in db.execute("SELECT id,title,created FROM conversation_archive ORDER BY created DESC LIMIT 100")]
+
+    def restore_conversation(self,ident):
+        with self.connect() as db:
+            row=db.execute("SELECT turns FROM conversation_archive WHERE id=?",(ident,)).fetchone()
+        return clean_turns(json.loads(self.reveal(row[0]))) if row else None
+
+    def delete_conversation(self,ident):
+        with self.connect() as db:
+            return db.execute("DELETE FROM conversation_archive WHERE id=?",(ident,)).rowcount>0
+
+    def create_specialist_job(self,profile,task):
+        if profile not in SPECIALISTS or not isinstance(task,str) or not 1<=len(task.strip())<=2000:
+            raise ValueError("Tarea inválida.")
+        ident=uuid.uuid4().hex[:12]
+        with self.connect() as db:
+            db.execute("INSERT INTO specialist_jobs VALUES (?,?,?,?,0,?,'pending')",(ident,time.time(),profile,self.protect(task.strip()),self.protect("[]")))
+        return ident
+
+    def specialist_jobs(self):
+        with self.connect() as db:
+            return [(i,p,self.reveal(t),n,s) for i,p,t,n,s in db.execute("SELECT id,profile,task,phase,state FROM specialist_jobs ORDER BY created DESC LIMIT 100")]
+
+    def specialist_job(self,ident):
+        with self.connect() as db:
+            row=db.execute("SELECT profile,task,phase,outputs,state FROM specialist_jobs WHERE id=?",(ident,)).fetchone()
+        if not row: return None
+        return {"id":ident,"profile":row[0],"task":self.reveal(row[1]),"phase":row[2],"outputs":json.loads(self.reveal(row[3])),"state":row[4]}
+
+    def advance_specialist_job(self,ident,phase,output):
+        if not isinstance(output,str) or not output.strip() or len(output)>20000 or phase not in range(3):
+            raise ValueError("Resultado de fase inválido.")
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row=db.execute("SELECT outputs FROM specialist_jobs WHERE id=? AND phase=? AND state='pending'",(ident,phase)).fetchone()
+            if not row: return False
+            outputs=json.loads(self.reveal(row[0]))
+            outputs.append(output)
+            db.execute("UPDATE specialist_jobs SET outputs=?,phase=?,state=? WHERE id=?",
+                (self.protect(json.dumps(outputs,ensure_ascii=False)),phase+1,"done" if phase==2 else "pending",ident))
+            return True
+
+    def cancel_specialist_job(self,ident):
+        with self.connect() as db:
+            return db.execute("UPDATE specialist_jobs SET state='cancelled' WHERE id=? AND state='pending'",(ident,)).rowcount>0
+
+    def delete_specialist_job(self,ident):
+        with self.connect() as db:
+            return db.execute("DELETE FROM specialist_jobs WHERE id=?",(ident,)).rowcount>0
+
     def remember(self, text):
         text = text.strip()
         if not text or len(text) > 2000:
@@ -1324,3 +1388,42 @@ def staged_research(topic,ask,notify=lambda _:None,cancelled=lambda:False,source
     findings=verified_findings(parse_findings(reply),[{**s,"text":s["text"][:1500]} for s in sources])
     notify("REDACTAR · "+str(len(findings))+" citas literales comprobadas")
     return evidence_report(topic,sources,findings)
+
+
+def clean_turns(turns):
+    """Archive text-only complete pairs; discard attachments and private system context."""
+    if not isinstance(turns,list): return []
+    result=[]
+    for i in range(0,min(len(turns),200)-1,2):
+        a,b=turns[i:i+2]
+        if not isinstance(a,dict) or not isinstance(b,dict) or a.get("role")!="user" or b.get("role")!="assistant":
+            continue
+        if not isinstance(a.get("content"),str) or not isinstance(b.get("content"),str): continue
+        result.extend([{"role":"user","content":a["content"][:4000]},{"role":"assistant","content":b["content"][:6000]}])
+    return result[-40:]
+
+SPECIALISTS={
+    "General":"Organiza tareas y explica opciones con claridad.",
+    "Estudio":"Explica los conceptos, prepara ejemplos y un plan de repaso.",
+    "Programación":"Analiza requisitos, propone código y pruebas sin ejecutarlos.",
+    "Redacción":"Prepara un borrador y revisa claridad y coherencia.",
+}
+SPECIALIST_PHASES=("Plan","Desarrollo","Revisión")
+
+def specialist_step(job,ask,cancelled=lambda:False):
+    """One bounded model request; no external tools, shell, files or automatic actions."""
+    if job["state"]!="pending" or job["profile"] not in SPECIALISTS or job["phase"] not in range(3):
+        raise ValueError("No hay una fase pendiente.")
+    if cancelled(): raise RuntimeError("Tarea interrumpida.")
+    phase=job["phase"]
+    instructions=(
+        "Propón un plan breve y realizable. Indica supuestos.",
+        "Desarrolla la petición siguiendo el plan. No afirmes ejecutar acciones ni verificar datos externos.",
+        "Revisa el borrador, corrige problemas y entrega el resultado final. Identifica lo que no se ha verificado."
+    )
+    context="\n\n".join(f"{SPECIALIST_PHASES[i]}:\n{v[:2400]}" for i,v in enumerate(job["outputs"]))
+    prompt= f"Perfil: {SPECIALISTS[job['profile']]}\nFase: {SPECIALIST_PHASES[phase]}. {instructions[phase]}\nPetición: {job['task']}"
+    answer=ask(prompt,context)
+    if cancelled(): raise RuntimeError("Tarea interrumpida.")
+    if not isinstance(answer,str) or not answer.strip(): raise RuntimeError("Fase sin respuesta.")
+    return answer[:20000]

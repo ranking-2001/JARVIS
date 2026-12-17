@@ -18,7 +18,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -133,6 +133,7 @@ def main():
     toolbar.addWidget(update)
     speech = {"enabled": prefs["voice"], "neural": prefs["neural"], "memory": False, "embedding": ""}
     research_enabled={"on":False}
+    archive={"enabled":False,"turns":[]}
     mobile={"pair":None,"server":None,"thread":None}
     store = None
     try:
@@ -547,7 +548,10 @@ def main():
     def direct_user_turn(text):
         action=parse_user_action(text)
         if action is None:
-            return answer_turn(text)
+            answer=answer_turn(text)
+            if archive["enabled"] and answer and not cancelled.is_set():
+                archive["turns"]=clean_turns(archive["turns"]+[{"role":"user","content":text},{"role":"assistant","content":answer}])
+            return answer
         request={"action":action,"approved":False,"expired":False,"done":threading.Event()}
         signals.action_confirm.emit(request)
         deadline=time.monotonic()+60
@@ -732,6 +736,7 @@ def main():
             hud.write_log("SYS: Termina la solicitud antes de borrar la conversación.")
             return
         chat.reset()
+        archive["turns"].clear()
         hud.write_log("SYS: Contexto local borrado; el registro visible permanece hasta cerrar.")
 
     def voice_demo():
@@ -1429,6 +1434,93 @@ def main():
             hud.write_log("SYS: El motor local respondió. "+str(round(elapsed,2))+" s.")
         extra(work)
 
+    def toggle_archive():
+        if archive["enabled"]:
+            archive["enabled"]=False
+            archive["turns"].clear()
+            hud.write_log("SYS: Registro temporal desactivado y vaciado.")
+        elif need_store() and QMessageBox.question(window,"Historial de esta sesión","¿Conservar temporalmente hasta 20 turnos de conversación directa para poder guardarlos manualmente? No incluye imágenes ni acciones. Nada se archiva automáticamente.")==QMessageBox.StandardButton.Yes:
+            archive["enabled"]=True
+            hud.write_log("SYS: Historial temporal activado. Guarda una conversación desde Herramientas.")
+
+    def save_archive():
+        if not need_store(): return
+        if not archive["turns"]:
+            QMessageBox.information(window,"Historial","Activa el historial temporal y conversa primero.")
+            return
+        title,ok=QInputDialog.getText(window,"Guardar conversación","Nombre:")
+        if ok and title.strip():
+            turns=clean_turns(archive["turns"])
+            if QMessageBox.question(window,"Guardar conversación",f"¿Guardar {len(turns)//2} turnos de texto cifrados en este equipo?")==QMessageBox.StandardButton.Yes:
+                extra(lambda: hud.write_log("SYS: Conversación guardada · "+store.archive_conversation(title,turns)))
+
+    def archive_picker(delete=False):
+        if not need_store(): return
+        rows=store.conversation_titles()
+        if not rows:
+            QMessageBox.information(window,"Historial","No hay conversaciones guardadas.")
+            return
+        labels=[f"{title} · {ident}" for ident,title,_ in rows]
+        label,ok=QInputDialog.getItem(window,"Historial guardado","Selecciona:",labels,0,False)
+        if not ok: return
+        ident=rows[labels.index(label)][0]
+        if delete:
+            if QMessageBox.question(window,"Eliminar conversación","¿Eliminar el archivo seleccionado?")==QMessageBox.StandardButton.Yes:
+                extra(lambda: hud.write_log("SYS: Conversación eliminada." if store.delete_conversation(ident) else "SYS: No encontrada."))
+        else:
+            def work():
+                turns=store.restore_conversation(ident)
+                if turns is None: raise RuntimeError("No encontrada.")
+                signals.report.emit("Conversación guardada","\n\n".join(("Tú: " if v["role"]=="user" else "JARVIS: ")+v["content"] for v in turns))
+            extra(work)
+
+    def new_specialist():
+        if not need_store(): return
+        profile,ok=QInputDialog.getItem(window,"Nuevo agente","Especialidad:",list(SPECIALISTS),0,False)
+        if not ok: return
+        task,ok=QInputDialog.getMultiLineText(window,"Tarea del agente","Petición de texto. No ejecutará código ni acciones del PC.")
+        if ok and task.strip():
+            extra(lambda: hud.write_log("SYS: Tarea guardada · "+store.create_specialist_job(profile,task)))
+
+    def specialist_picker(action):
+        if not need_store(): return
+        rows=store.specialist_jobs()
+        if action=="run": rows=[v for v in rows if v[4]=="pending"]
+        if not rows:
+            QMessageBox.information(window,"Agentes","No hay tareas disponibles.")
+            return
+        labels=[f"{p} · {task[:70]} · {phase}/3 · {state} · {ident}" for ident,p,task,phase,state in rows]
+        label,ok=QInputDialog.getItem(window,"Agentes especializados","Tarea:",labels,0,False)
+        if not ok: return
+        ident=rows[labels.index(label)][0]
+        if action=="delete":
+            if QMessageBox.question(window,"Eliminar tarea","¿Eliminar la tarea y su texto guardado?")==QMessageBox.StandardButton.Yes:
+                extra(lambda: hud.write_log("SYS: Tarea eliminada." if store.delete_specialist_job(ident) else "SYS: No encontrada."))
+        elif action=="cancel":
+            extra(lambda: hud.write_log("SYS: Tarea cancelada." if store.cancel_specialist_job(ident) else "SYS: No estaba pendiente."))
+        elif action=="view":
+            def view():
+                job=store.specialist_job(ident)
+                if not job: raise RuntimeError("Tarea no encontrada.")
+                signals.report.emit("Agente "+job["profile"],job["task"]+"\n\n"+"\n\n".join(SPECIALIST_PHASES[i]+"\n"+v for i,v in enumerate(job["outputs"])))
+            extra(view)
+        elif action=="run":
+            if QMessageBox.question(window,"Ejecutar agente","¿Procesar las fases pendientes con el modelo local seleccionado? Máximo tres consultas, sin herramientas externas. Puedes interrumpir y continuar después.")!=QMessageBox.StandardButton.Yes:
+                return
+            def work():
+                for _ in range(3):
+                    if cancelled.is_set() or stopping.is_set(): return
+                    job=store.specialist_job(ident)
+                    if not job or job["state"]!="pending": break
+                    phase=job["phase"]
+                    hud.write_log("SYS: Agente · "+SPECIALIST_PHASES[phase])
+                    isolated=create_local_chat(selected["provider"],selected["model"])
+                    result=specialist_step(job,lambda p,c:isolated.ask(p,context=c,cancelled=lambda:cancelled.is_set() or stopping.is_set()),lambda:cancelled.is_set() or stopping.is_set())
+                    if not store.advance_specialist_job(ident,phase,result): return
+                    signals.report.emit("Agente · "+SPECIALIST_PHASES[phase],result)
+                hud.write_log("SYS: Progreso del agente guardado.")
+            extra(work)
+
     def prepare_wake():
         if QMessageBox.question(window,"Activación ligera","¿Preparar OpenWakeWord y el modelo local Hey JARVIS? No se activa el micrófono durante la instalación.")!=QMessageBox.StandardButton.Yes:
             return
@@ -1485,7 +1577,7 @@ def main():
 
     menu = QMenu(tools)
     for label, fn in [
-        ("Guardar nota privada",remember), ("Ver notas",list_notes), ("Editar nota",edit_note), ("Buscar notas relevantes",search_notes), ("Eliminar nota",forget),
+        ("Activar/desactivar historial temporal",toggle_archive), ("Guardar conversación",save_archive), ("Ver conversaciones guardadas",lambda:archive_picker()), ("Eliminar conversación guardada",lambda:archive_picker(True)), ("Crear agente especializado",new_specialist), ("Ejecutar/continuar agente",lambda:specialist_picker("run")), ("Ver tarea de agente",lambda:specialist_picker("view")), ("Cancelar tarea de agente",lambda:specialist_picker("cancel")), ("Eliminar tarea de agente",lambda:specialist_picker("delete")), ("Guardar nota privada",remember), ("Ver notas",list_notes), ("Editar nota",edit_note), ("Buscar notas relevantes",search_notes), ("Eliminar nota",forget),
         ("Crear recordatorio",schedule), ("Rutina semanal",weekly_reminder), ("Ver recordatorios",list_reminders), ("Cancelar recordatorio",cancel_reminder),
         ("Investigar en Wikipedia",research_topic), ("Analizar documento / PDF / Word",document), ("Preparar lector PDF",prepare_pdf),
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),

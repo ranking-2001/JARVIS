@@ -432,5 +432,41 @@ class EvidenceResearchTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             staged_research("Tema",lambda *a:None,cancelled=lambda:True,source_fetch=lambda _:self.fail("network"))
 
+class ArchiveSpecialistTests(unittest.TestCase):
+    def store(self,tmp):
+        return LocalStore(Path(tmp)/"data.db",lambda s:s.encode(),lambda b:b.decode())
+    def test_archive_roundtrip_and_delete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store=self.store(tmp)
+            turns=[{"role":"user","content":"Hola","images":["private"]},{"role":"assistant","content":"Hola señor"}]
+            ident=store.archive_conversation("Prueba",turns)
+            self.assertEqual(store.conversation_titles()[0][1],"Prueba")
+            self.assertNotIn("images",store.restore_conversation(ident)[0])
+            self.assertTrue(store.delete_conversation(ident))
+            self.assertIsNone(store.restore_conversation(ident))
+    def test_specialist_resume_and_review(self):
+        from core.local_chat import specialist_step
+        with tempfile.TemporaryDirectory() as tmp:
+            store=self.store(tmp)
+            ident=store.create_specialist_job("Programación","Explica Python")
+            for i in range(3):
+                store=self.store(tmp)
+                job=store.specialist_job(ident)
+                self.assertEqual(job["phase"],i)
+                output=specialist_step(job,lambda p,c:"Resultado de fase "+str(i))
+                self.assertTrue(store.advance_specialist_job(ident,i,output))
+                self.assertFalse(store.advance_specialist_job(ident,i,output))
+            self.assertEqual(store.specialist_job(ident)["state"],"done")
+            self.assertEqual(len(store.specialist_job(ident)["outputs"]),3)
+    def test_specialist_cancel(self):
+        from core.local_chat import specialist_step
+        with tempfile.TemporaryDirectory() as tmp:
+            store=self.store(tmp)
+            ident=store.create_specialist_job("General","Plan")
+            with self.assertRaises(RuntimeError):
+                specialist_step(store.specialist_job(ident),lambda *a:self.fail("model"),cancelled=lambda:True)
+            self.assertTrue(store.cancel_specialist_job(ident))
+            self.assertFalse(store.advance_specialist_job(ident,0,"Plan"))
+
 if __name__ == "__main__":
     unittest.main()
