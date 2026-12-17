@@ -440,7 +440,7 @@ class HudCanvas(QWidget):
 
         self._tmr = QTimer(self)
         self._tmr.timeout.connect(self._step)
-        self._tmr.start(16)
+        self._tmr.start(33)  # cap the local HUD at roughly 30 FPS
 
     def _load_face(self, path: str):
         try:
@@ -610,19 +610,48 @@ class HudCanvas(QWidget):
             )
             p.drawPixmap(int(cx - fsz / 2), int(cy - fsz / 2), scaled)
         else:
-            orb_r = int(fw * 0.27 * self._scale)
-            oc    = (200, 0, 50) if self.muted else (0, 60, 110)
-            for i in range(8, 0, -1):
-                r2  = int(orb_r * i / 8)
-                frc = i / 8
-                a   = max(0, min(255, int(self._halo * 1.1 * frc)))
-                p.setBrush(QBrush(QColor(int(oc[0]*frc), int(oc[1]*frc), int(oc[2]*frc), a)))
-                p.setPen(Qt.PenStyle.NoPen)
-                p.drawEllipse(QRectF(cx - r2, cy - r2, r2 * 2, r2 * 2))
-            p.setPen(QPen(qcol(C.PRI, min(255, int(self._halo * 2))), 1))
-            p.setFont(QFont("Courier New", 13, QFont.Weight.Bold))
-            p.drawText(QRectF(cx - 80, cy - 14, 160, 28),
-                       Qt.AlignmentFlag.AlignCenter, self._assistant_name)
+            # Local 3D reactor; original drawing inspired by MARK LVIII.
+            # No extra assets, external GPU libraries or cloud processing.
+            orb_r = fw * 0.29 * self._scale
+            p.setPen(Qt.PenStyle.NoPen)
+            glow = QRadialGradient(QPointF(cx, cy), orb_r * 1.05)
+            glow.setColorAt(0.0, qcol(C.PRI, 85 if self.speaking else 42))
+            glow.setColorAt(0.65, qcol(C.PRI, 25))
+            glow.setColorAt(1.0, qcol(C.PRI, 0))
+            p.setBrush(QBrush(glow))
+            p.drawEllipse(QRectF(cx-orb_r, cy-orb_r, 2*orb_r, 2*orb_r))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(qcol(C.PRI, 80), 1))
+            p.drawEllipse(QRectF(cx-orb_r*.62, cy-orb_r*.62, orb_r*1.24, orb_r*1.24))
+            # Each ring is a rotated circle in 3D, with depth-cued projection.
+            segments = []
+            for ring in range(3):
+                tilt = .55 + ring*.52
+                spin = math.radians(self._rings[ring]) + ring*math.tau/3
+                radius = orb_r*(.69 + ring*.115)
+                points = []
+                for i in range(49):
+                    angle = math.tau*i/48
+                    x, y = math.cos(angle), math.sin(angle)
+                    y, z = y*math.cos(tilt), y*math.sin(tilt)
+                    x, y = x*math.cos(spin)-y*math.sin(spin), x*math.sin(spin)+y*math.cos(spin)
+                    perspective = 1/(1+.24*z)
+                    points.append((QPointF(cx+x*radius*perspective,cy+y*radius*perspective),z))
+                for i in range(48):
+                    v1, z1 = points[i]
+                    v2, z2 = points[i+1]
+                    segments.append(((z1+z2)/2, v1, v2, ring))
+            for z, v1, v2, ring in sorted(segments, key=lambda item:item[0], reverse=True):
+                alpha = int(55 + (1-z)*73)
+                if self.speaking:
+                    alpha = min(255,alpha+50)
+                if self.muted:
+                    alpha = max(15,alpha//3)
+                p.setPen(QPen(qcol(C.PRI,alpha), 1.4 if ring!=1 else 2.2))
+                p.drawLine(v1,v2)
+            p.setPen(QPen(qcol(C.PRI,180),1))
+            p.setFont(QFont("Courier New", 11, QFont.Weight.Bold))
+            p.drawText(QRectF(cx-80, cy-14,160,28), Qt.AlignmentFlag.AlignCenter, self._assistant_name)
 
         # particles
         for pt in self._particles:
