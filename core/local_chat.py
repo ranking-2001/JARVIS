@@ -12,6 +12,9 @@ import re
 import base64
 import sqlite3
 import uuid
+import math
+import unicodedata
+import contextlib
 from pathlib import Path
 
 SYSTEM = ("Eres JARVIS, un asistente en español. Trata al usuario como señor "
@@ -45,6 +48,7 @@ class VoiceGate:
         self.max_frames = max_frames
         self.wait_frames = wait_frames
         self.frames = 0
+        self.noise_floor = 0.0
         self.loud = 0
         self.quiet = 0
         self.started = False
@@ -52,13 +56,16 @@ class VoiceGate:
     def feed(self, rms):
         self.frames += 1
         if not self.started:
-            self.loud = self.loud + 1 if rms >= self.threshold else 0
+            if rms < max(self.threshold, self.noise_floor * 2.5):
+                self.noise_floor = 0.94*self.noise_floor + 0.06*rms
+            threshold = max(self.threshold, min(0.06, self.noise_floor*2.5))
+            self.loud = self.loud + 1 if rms >= threshold else 0
             if self.loud >= self.start_frames:
                 self.started = True
                 self.frames = 0
                 return "start"
             return "timeout" if self.frames >= self.wait_frames else "waiting"
-        self.quiet = self.quiet + 1 if rms < self.threshold else 0
+        self.quiet = self.quiet + 1 if rms < max(self.threshold, min(0.06,self.noise_floor*2.5)) else 0
         if self.quiet >= self.silence_frames or self.frames >= self.max_frames:
             return "end"
         return "speech"
@@ -181,6 +188,9 @@ class LocalStore:
         with self.connect() as db:
             db.execute("CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, body BLOB NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS reminders (id TEXT PRIMARY KEY, due REAL NOT NULL, body BLOB NOT NULL, delivered INTEGER NOT NULL DEFAULT 0)")
+            if "repeat_seconds" not in {row[1] for row in db.execute("PRAGMA table_info(reminders)")}:
+                db.execute("ALTER TABLE reminders ADD COLUMN repeat_seconds INTEGER NOT NULL DEFAULT 0")
+            db.execute("CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, created REAL NOT NULL, title BLOB NOT NULL, body BLOB NOT NULL)")
     @staticmethod
     def _protect(text):
         import win32crypt
@@ -189,8 +199,14 @@ class LocalStore:
     def _reveal(data):
         import win32crypt
         return win32crypt.CryptUnprotectData(data, None, None, None, 1)[1].decode("utf-8")
+    @contextlib.contextmanager
     def connect(self):
-        return sqlite3.connect(self.path, timeout=5)
+        db = sqlite3.connect(self.path, timeout=5)
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
     def remember(self, text):
         text = text.strip()
         if not text or len(text) > 2000:
@@ -205,12 +221,45 @@ class LocalStore:
     def forget(self, ident):
         with self.connect() as db:
             return db.execute("DELETE FROM notes WHERE id=?", (ident,)).rowcount > 0
-    def schedule(self, text, minutes):
-        if not 1 <= minutes <= 10080 or not text.strip() or len(text) > 500:
+    def edit_note(self, ident, text):
+        text = text.strip()
+        if not text or len(text)>2000:
+            raise ValueError("Nota inválida.")
+        with self.connect() as db:
+            return db.execute("UPDATE notes SET body=? WHERE id=?", (self.protect(text),ident)).rowcount>0
+
+    def relevant_notes(self, query, limit=1800):
+        words=terms(query)
+        ranked=sorted(self.notes(),key=lambda item:len(words & terms(item[1])),reverse=True)
+        return "\n".join(note for _,note in ranked if words & terms(note))[:limit]
+
+    def save_report(self, title, body):
+        if not title.strip() or not body.strip():
+            raise ValueError("Informe vacío.")
+        ident=uuid.uuid4().hex[:12]
+        with self.connect() as db:
+            db.execute("INSERT INTO reports VALUES (?,?,?,?)",(ident,time.time(),self.protect(title[:180]),self.protect(body[:20000])))
+        return ident
+
+    def reports(self):
+        with self.connect() as db:
+            return [(i,self.reveal(t)) for i,t in db.execute("SELECT id,title FROM reports ORDER BY created DESC LIMIT 50")]
+
+    def report(self, ident):
+        with self.connect() as db:
+            row=db.execute("SELECT body FROM reports WHERE id=?",(ident,)).fetchone()
+            return self.reveal(row[0]) if row else None
+
+    def delete_report(self, ident):
+        with self.connect() as db:
+            return db.execute("DELETE FROM reports WHERE id=?",(ident,)).rowcount>0
+
+    def schedule(self, text, minutes, repeat_minutes=0):
+        if not 1 <= minutes <= 10080 or not 0 <= repeat_minutes <= 10080 or not text.strip() or len(text) > 500:
             raise ValueError("Recordatorio inválido.")
         ident = uuid.uuid4().hex[:12]
         with self.connect() as db:
-            db.execute("INSERT INTO reminders VALUES (?,?,?,0)", (ident, time.time()+60*minutes, self.protect(text.strip())))
+            db.execute("INSERT INTO reminders (id,due,body,delivered,repeat_seconds) VALUES (?,?,?,0,?)", (ident, time.time()+60*minutes, self.protect(text.strip()),60*repeat_minutes))
         return ident
     def reminders(self):
         with self.connect() as db:
@@ -221,21 +270,92 @@ class LocalStore:
     def due(self, now=None):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            rows = db.execute("SELECT id,body FROM reminders WHERE delivered=0 AND due<=? ORDER BY due", (time.time() if now is None else now,)).fetchall()
-            items = [(i,self.reveal(b)) for i,b in rows]
-            db.executemany("UPDATE reminders SET delivered=1 WHERE id=?", [(i,) for i,_ in items])
+            now=time.time() if now is None else now
+            rows = db.execute("SELECT id,body,due,repeat_seconds FROM reminders WHERE delivered=0 AND due<=? ORDER BY due", (now,)).fetchall()
+            items = [(i,self.reveal(b)) for i,b,_,_ in rows]
+            for ident,_,due,repeat in rows:
+                if repeat:
+                    next_due=due+(math.floor((now-due)/repeat)+1)*repeat
+                    db.execute("UPDATE reminders SET due=? WHERE id=?",(next_due,ident))
+                else:
+                    db.execute("UPDATE reminders SET delivered=1 WHERE id=?",(ident,))
             return items
 
-def read_document(path):
-    """Only explicit file selection; no directory traversal or execution."""
-    path = Path(path)
-    if path.suffix.lower() not in (".txt", ".md", ".csv", ".json", ".log"):
-        raise ValueError("Esta edición admite texto, Markdown, CSV y JSON.")
-    with path.open("rb") as f:
-        data = f.read(48001)
-    if len(data) > 48000:
-        raise ValueError("Documento demasiado grande; selecciona un fragmento de hasta 48 KB.")
-    return data.decode("utf-8-sig", errors="replace")[:6000]
+def terms(text):
+    text=unicodedata.normalize("NFKD",text.lower())
+    return {w for w in re.findall(r"[a-z0-9]{3,}",text) if w not in {"para","que","con","como","una","por","del","los","las","esta","este"}}
+
+def select_excerpt(text, question, limit=6000):
+    if len(text)<=limit:
+        return text
+    chunks=[text[i:i+1000] for i in range(0,len(text),1000)]
+    words=terms(question)
+    ranked=sorted(range(len(chunks)),key=lambda i:(len(words & terms(chunks[i])), -i),reverse=True)[:5]
+    return "[Extractos de un documento más largo; no representan el documento completo]\n"+"\n\n".join(f"[Fragmento {i+1}]\n{chunks[i]}" for i in sorted(ranked))
+
+def read_document(path, question=""):
+    """Read only explicitly selected files, without executing embedded code."""
+    path=Path(path)
+    suffix=path.suffix.lower()
+    if suffix not in (".txt",".md",".csv",".json",".log",".pdf",".docx"):
+        raise ValueError("Formato no compatible. Selecciona texto, PDF o DOCX.")
+    if path.stat().st_size>15*1024*1024:
+        raise ValueError("Documento demasiado grande (máximo 15 MB).")
+    if suffix==".pdf":
+        try:
+            from pypdf import PdfReader
+        except ImportError as exc:
+            raise RuntimeError("Prepara la lectura PDF desde Herramientas.") from exc
+        reader=PdfReader(str(path))
+        if reader.is_encrypted:
+            raise ValueError("PDF protegido; selecciona una copia accesible.")
+        pages=[]
+        for i,page in enumerate(reader.pages):
+            if i>=40:
+                break
+            pages.append(f"[Página {i+1}]\n"+(page.extract_text() or "")[:12000])
+        text="\n".join(pages)
+        if not any(len(p.split("\n",1)[-1].strip()) for p in pages):
+            raise ValueError("PDF sin texto extraíble; los escaneos requieren OCR no incluido.")
+        if len(reader.pages)>40:
+            text="[Solo primeras 40 páginas]\n"+text
+    elif suffix==".docx":
+        import zipfile
+        import xml.etree.ElementTree as ET
+        with zipfile.ZipFile(path) as archive:
+            part=archive.getinfo("word/document.xml")
+            if part.file_size>3*1024*1024:
+                raise ValueError("Documento XML demasiado grande.")
+            data=archive.read(part)
+        if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
+            raise ValueError("XML no permitido.")
+        root=ET.fromstring(data)
+        ns={"w":"http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+        text="\n".join("".join(t.text or "" for t in p.findall(".//w:t",ns)) for p in root.findall(".//w:p",ns))
+    else:
+        with path.open("rb") as f:
+            data=f.read(240001)
+        if len(data)>240000:
+            raise ValueError("Texto demasiado grande; selecciona un fragmento.")
+        text=data.decode("utf-8-sig",errors="replace")
+    if not text.strip():
+        raise ValueError("Documento sin texto extraíble.")
+    return select_excerpt(text,question)
+
+def choose_local_model(names, preferred="", free_gb=4.0):
+    """Conservative selection among installed models; never installs or pulls."""
+    local=[n for n in names if isinstance(n,str) and not n.endswith("-cloud") and ":cloud" not in n]
+    if not local:
+        return None
+    def size(name):
+        match=re.search(r"(?<!\d)(\d+(?:\.\d+)?)b\b",name.lower())
+        return float(match.group(1)) if match else 100.0
+    suitable=[n for n in local if size(n)<=max(2.0,(free_gb-1.0)*1.5)]
+    if preferred in suitable:
+        return preferred
+    if suitable:
+        return max(suitable,key=size)
+    return min(local,key=size)
 
 def research(query):
     """Explicit public reference search; sends the query only, not conversation or memory."""

@@ -1,5 +1,5 @@
 import unittest
-from core.local_chat import LocalChat, VoiceGate, LocalStore, read_document
+from core.local_chat import LocalChat, VoiceGate, LocalStore, read_document, choose_local_model, select_excerpt
 import tempfile
 from pathlib import Path
 
@@ -86,6 +86,41 @@ class StoreTests(unittest.TestCase):
         self.assertIn("nota",calls[-1]["messages"][0]["content"])
         self.assertEqual(calls[-1]["messages"][-1]["images"],["abc"])
         self.assertNotIn("images",chat.history[0])
+
+class ExtendedTests(unittest.TestCase):
+    def test_repeat_skip_missed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store=LocalStore(Path(tmp)/"data.db",lambda s:s.encode(),lambda b:b.decode())
+            ident=store.schedule("rutina",1,repeat_minutes=2)
+            due=store.reminders()[0][1]
+            self.assertEqual(store.due(now=due+300),[(ident,"rutina")])
+            self.assertEqual(store.due(now=due+300),[])
+            self.assertGreater(store.reminders()[0][1],due+300)
+
+    def test_note_edit_search_reports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store=LocalStore(Path(tmp)/"data.db",lambda s:s.encode(),lambda b:b.decode())
+            ident=store.remember("historia")
+            self.assertTrue(store.edit_note(ident,"filosofía estética"))
+            self.assertIn("estética",store.relevant_notes("filosofia"))
+            report=store.save_report("Tema","Contenido")
+            self.assertEqual(store.report(report),"Contenido")
+            self.assertTrue(store.delete_report(report))
+
+    def test_docx(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"test.docx"
+            with zipfile.ZipFile(path,"w") as archive:
+                archive.writestr("word/document.xml",'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hola</w:t></w:r></w:p></w:body></w:document>')
+            self.assertEqual(read_document(path),"Hola")
+    def test_model_selection(self):
+        self.assertEqual(choose_local_model(["qwen:2b","gemma:12b","other:cloud"],free_gb=4),"qwen:2b")
+        self.assertIsNone(choose_local_model(["remote:cloud"]))
+    def test_excerpt(self):
+        text="a"*9000+"filosofia"
+        self.assertIn("filosofia",select_excerpt(text,"filosofia"))
+        self.assertIn("Extractos",select_excerpt(text,"filosofia"))
 
 if __name__ == "__main__":
     unittest.main()
