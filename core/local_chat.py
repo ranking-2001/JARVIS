@@ -205,6 +205,7 @@ class LocalStore:
             db.execute("CREATE TABLE IF NOT EXISTS note_vectors (id TEXT NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL, PRIMARY KEY(id,model))")
             db.execute("CREATE TABLE IF NOT EXISTS prompt_extensions (name TEXT PRIMARY KEY, instruction BLOB NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS weekly_reminders (id TEXT PRIMARY KEY, due REAL NOT NULL, body BLOB NOT NULL, weekdays TEXT NOT NULL, hour INTEGER NOT NULL, minute INTEGER NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS monthly_reminders (id TEXT PRIMARY KEY, due REAL NOT NULL, body BLOB NOT NULL, day INTEGER NOT NULL, hour INTEGER NOT NULL, minute INTEGER NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS conversation_archive (id TEXT PRIMARY KEY, created REAL NOT NULL, title BLOB NOT NULL, turns BLOB NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS specialist_jobs (id TEXT PRIMARY KEY, created REAL NOT NULL, profile TEXT NOT NULL, task BLOB NOT NULL, phase INTEGER NOT NULL DEFAULT 0, outputs BLOB NOT NULL, state TEXT NOT NULL)")
     @staticmethod
@@ -427,16 +428,26 @@ class LocalStore:
             db.execute("INSERT INTO weekly_reminders VALUES (?,?,?,?,?,?)",(ident,due,self.protect(text.strip()),json.dumps(weekdays),hour,minute))
         return ident
 
+    def schedule_monthly(self,text,day,hour,minute):
+        if not text.strip() or len(text)>500: raise ValueError("Recordatorio inválido.")
+        due=next_monthly_due(time.time(),day,hour,minute)
+        ident=uuid.uuid4().hex[:12]
+        with self.connect() as db:
+            db.execute("INSERT INTO monthly_reminders VALUES (?,?,?,?,?,?)",(ident,due,self.protect(text.strip()),day,hour,minute))
+        return ident
+
     def reminders(self):
         with self.connect() as db:
             items=[(i,d,self.reveal(b)) for i,d,b in db.execute("SELECT id,due,body FROM reminders WHERE delivered=0 ORDER BY due")]
             items.extend((i,d,self.reveal(b)+" [semanal]") for i,d,b in db.execute("SELECT id,due,body FROM weekly_reminders"))
+            items.extend((i,d,self.reveal(b)+" [mensual]") for i,d,b in db.execute("SELECT id,due,body FROM monthly_reminders"))
             return sorted(items,key=lambda row:row[1])
     def cancel(self, ident):
         with self.connect() as db:
             a=db.execute("DELETE FROM reminders WHERE id=?", (ident,)).rowcount
             b=db.execute("DELETE FROM weekly_reminders WHERE id=?", (ident,)).rowcount
-            return a+b>0
+            m=db.execute("DELETE FROM monthly_reminders WHERE id=?",(ident,)).rowcount
+            return a+b+m>0
     def due(self, now=None):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -454,6 +465,9 @@ class LocalStore:
                 items.append((ident,self.reveal(body)))
                 next_due=next_weekly_due(now,json.loads(days),hour,minute)
                 db.execute("UPDATE weekly_reminders SET due=? WHERE id=?",(next_due,ident))
+            for ident,body,day,hour,minute in db.execute("SELECT id,body,day,hour,minute FROM monthly_reminders WHERE due<=?",(now,)).fetchall():
+                items.append((ident,self.reveal(body)))
+                db.execute("UPDATE monthly_reminders SET due=? WHERE id=?",(next_monthly_due(now,day,hour,minute),ident))
             return items
 
 def terms(text):
@@ -693,7 +707,7 @@ def read_extension(path):
 
 
 # Preferences contain no secrets, microphone permissions or private notes.
-PREF_DEFAULTS={"model":"","voice":True,"neural":False,"avatar":False,"light":False,"input_name":"","output_name":"","language":"es","auto_model":False,"provider":"ollama","stream_voice":True,"arc_core":True}
+PREF_DEFAULTS={"model":"","voice":True,"neural":False,"avatar":False,"light":False,"input_name":"","output_name":"","language":"es","auto_model":False,"provider":"ollama","stream_voice":True,"arc_core":True,"quiet_start":"","quiet_end":"","briefing":False}
 def normalize_preferences(data):
     data=data if isinstance(data,dict) else {}
     result=dict(PREF_DEFAULTS)
@@ -705,6 +719,8 @@ def normalize_preferences(data):
             result[k]=value[:250]
     if result["model"].endswith("-cloud") or ":cloud" in result["model"]:
         result["model"]=""
+    if not valid_quiet_hours(result["quiet_start"],result["quiet_end"]):
+        result["quiet_start"]=result["quiet_end"]=""
     if result["provider"] not in LOCAL_PROVIDERS:
         result["provider"]="ollama"
     if result["language"] not in ("es","en","auto"):
@@ -1427,3 +1443,42 @@ def specialist_step(job,ask,cancelled=lambda:False):
     if cancelled(): raise RuntimeError("Tarea interrumpida.")
     if not isinstance(answer,str) or not answer.strip(): raise RuntimeError("Fase sin respuesta.")
     return answer[:20000]
+
+
+def next_monthly_due(now,day,hour,minute):
+    """Use last day for months shorter than requested day."""
+    import datetime as dt, calendar
+    if not 1<=day<=31 or not 0<=hour<=23 or not 0<=minute<=59:
+        raise ValueError("Horario mensual inválido.")
+    date=dt.datetime.fromtimestamp(now)
+    for offset in range(3):
+        year,month=divmod(date.year*12+date.month-1+offset,12)
+        month+=1
+        actual=min(day,calendar.monthrange(year,month)[1])
+        due=dt.datetime(year,month,actual,hour,minute).timestamp()
+        if due>now: return due
+    raise RuntimeError("No se pudo calcular el aviso.")
+
+def valid_quiet_hours(start,end):
+    if start==end=="": return True
+    return isinstance(start,str) and isinstance(end,str) and start!=end and all(re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d",v) for v in (start,end))
+
+def quiet_now(start,end,now=None):
+    if not valid_quiet_hours(start,end) or not start: return False
+    current=time.strftime("%H:%M",time.localtime(time.time() if now is None else now))
+    return start<=current<end if start<end else current>=start or current<end
+
+def daily_briefing(store,now=None):
+    """Read-only local summary, no network and no model inference."""
+    import datetime as dt
+    now=time.time() if now is None else now
+    day=dt.datetime.fromtimestamp(now).date()
+    lines=["Resumen local del día · "+day.strftime("%d/%m/%Y")]
+    events=[(d,t) for _,d,t in store.reminders() if dt.datetime.fromtimestamp(d).date()<=day]
+    lines.append("Recordatorios vencidos o de hoy:")
+    lines.extend(time.strftime("%d/%m %H:%M",time.localtime(d))+" · "+t for d,t in events[:15])
+    if not events: lines.append("No hay avisos para hoy.")
+    pending=[(p,phase) for _,p,_,phase,state in store.specialist_jobs() if state=="pending"]
+    lines.append(f"Tareas de agentes pendientes: {len(pending)}")
+    for p,phase in pending[:10]: lines.append(f"{p} · {phase}/3 fases")
+    return "\n".join(lines)

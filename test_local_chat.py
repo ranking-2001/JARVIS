@@ -468,5 +468,33 @@ class ArchiveSpecialistTests(unittest.TestCase):
             self.assertTrue(store.cancel_specialist_job(ident))
             self.assertFalse(store.advance_specialist_job(ident,0,"Plan"))
 
+class MonthlyAndQuietTests(unittest.TestCase):
+    def test_month_end(self):
+        import datetime as dt
+        from core.local_chat import next_monthly_due
+        start=dt.datetime(2027,2,1,0,0).timestamp()
+        due=dt.datetime.fromtimestamp(next_monthly_due(start,31,9,0))
+        self.assertEqual((due.month,due.day,due.hour),(2,28,9))
+    def test_monthly_store(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store=LocalStore(Path(tmp)/"data.db",lambda s:s.encode(),lambda b:b.decode())
+            ident=store.schedule_monthly("Tarea",31,8,0)
+            due=store.reminders()[0][1]
+            self.assertEqual(store.due(now=due),[(ident,"Tarea")])
+            self.assertGreater(store.reminders()[0][1],due)
+            self.assertTrue(store.cancel(ident))
+    def test_quiet_crosses_midnight(self):
+        import datetime as dt
+        from core.local_chat import quiet_now,normalize_preferences
+        for hour,expected in [(23,True),(2,True),(9,False)]:
+            self.assertEqual(quiet_now("22:30","07:00",dt.datetime(2027,1,1,hour).timestamp()),expected)
+        self.assertEqual(normalize_preferences({"quiet_start":"wrong","quiet_end":"07:00"})["quiet_start"],"")
+    def test_briefing(self):
+        from core.local_chat import daily_briefing
+        with tempfile.TemporaryDirectory() as tmp:
+            store=LocalStore(Path(tmp)/"data.db",lambda s:s.encode(),lambda b:b.decode())
+            store.create_specialist_job("Estudio","Preparar tema")
+            self.assertIn("Tareas de agentes pendientes: 1",daily_briefing(store))
+
 if __name__ == "__main__":
     unittest.main()

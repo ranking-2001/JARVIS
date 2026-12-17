@@ -18,7 +18,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -170,7 +170,7 @@ def main():
     gaming.setChecked(prefs["light"])
     def save_current_preferences():
         try:
-            save_preferences({"model":selected["model"],"voice":voice.isChecked(),"neural":neural.isChecked(),"avatar":avatar.isChecked(),"light":gaming.isChecked(),"input_name":input_device.currentText() if input_device.currentData() is not None else "","output_name":output_device.currentText() if output_device.currentData() is not None else "","language":recognizer["language"],"auto_model":prefs["auto_model"],"provider":selected["provider"],"stream_voice":stream_voice.isChecked(),"arc_core":arc.isChecked()})
+            save_preferences({"model":selected["model"],"voice":voice.isChecked(),"neural":neural.isChecked(),"avatar":avatar.isChecked(),"light":gaming.isChecked(),"input_name":input_device.currentText() if input_device.currentData() is not None else "","output_name":output_device.currentText() if output_device.currentData() is not None else "","language":recognizer["language"],"auto_model":prefs["auto_model"],"provider":selected["provider"],"stream_voice":stream_voice.isChecked(),"arc_core":arc.isChecked(),"quiet_start":prefs["quiet_start"],"quiet_end":prefs["quiet_end"],"briefing":prefs["briefing"]})
         except OSError as exc:
             hud.write_log("ERR: Preferencias: "+str(exc)[:100])
     def finish_ui():
@@ -859,6 +859,7 @@ def main():
             extra(lambda: hud.write_log("SYS: Recordatorio cancelado." if store.cancel(ident.strip()) else "SYS: No encontrado."))
 
     def tick_reminders():
+        if quiet_now(prefs["quiet_start"],prefs["quiet_end"]): return
         if store is None or (busy.locked() and not wake_on.is_set()):
             return
         try:
@@ -1521,6 +1522,40 @@ def main():
                 hud.write_log("SYS: Progreso del agente guardado.")
             extra(work)
 
+    def monthly_reminder():
+        if not need_store(): return
+        text,ok=QInputDialog.getText(window,"Rutina mensual","Texto:")
+        if not ok or not text.strip(): return
+        day,ok=QInputDialog.getInt(window,"Rutina mensual","Día del mes (si no existe, último día):",1,1,31)
+        if not ok: return
+        clock,ok=QInputDialog.getText(window,"Rutina mensual","Hora HH:MM:",text="09:00")
+        if not ok: return
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d",clock):
+            QMessageBox.warning(window,"Rutina","Hora inválida.")
+            return
+        hour,minute=map(int,clock.split(":"))
+        extra(lambda: hud.write_log("SYS: Rutina mensual guardada · "+store.schedule_monthly(text,day,hour,minute)))
+
+    def quiet_settings():
+        value,ok=QInputDialog.getText(window,"Horario de silencio","Intervalo HH:MM-HH:MM; vacío para desactivar. Los avisos se posponen, no se pierden.",text=(prefs["quiet_start"]+"-"+prefs["quiet_end"] if prefs["quiet_start"] else ""))
+        if not ok: return
+        parts=value.strip().split("-") if value.strip() else ["",""]
+        if len(parts)!=2 or not valid_quiet_hours(*parts):
+            QMessageBox.warning(window,"Horario","Intervalo no válido.")
+            return
+        prefs.update(quiet_start=parts[0],quiet_end=parts[1])
+        save_current_preferences()
+        hud.write_log("SYS: Horario de silencio actualizado.")
+
+    def show_briefing():
+        if need_store():
+            extra(lambda: signals.report.emit("Resumen del día",daily_briefing(store)))
+
+    def toggle_briefing():
+        prefs["briefing"]=not prefs["briefing"]
+        save_current_preferences()
+        hud.write_log("SYS: Resumen al abrir "+("activado" if prefs["briefing"] else "desactivado")+". Solo datos locales.")
+
     def prepare_wake():
         if QMessageBox.question(window,"Activación ligera","¿Preparar OpenWakeWord y el modelo local Hey JARVIS? No se activa el micrófono durante la instalación.")!=QMessageBox.StandardButton.Yes:
             return
@@ -1578,7 +1613,7 @@ def main():
     menu = QMenu(tools)
     for label, fn in [
         ("Activar/desactivar historial temporal",toggle_archive), ("Guardar conversación",save_archive), ("Ver conversaciones guardadas",lambda:archive_picker()), ("Eliminar conversación guardada",lambda:archive_picker(True)), ("Crear agente especializado",new_specialist), ("Ejecutar/continuar agente",lambda:specialist_picker("run")), ("Ver tarea de agente",lambda:specialist_picker("view")), ("Cancelar tarea de agente",lambda:specialist_picker("cancel")), ("Eliminar tarea de agente",lambda:specialist_picker("delete")), ("Guardar nota privada",remember), ("Ver notas",list_notes), ("Editar nota",edit_note), ("Buscar notas relevantes",search_notes), ("Eliminar nota",forget),
-        ("Crear recordatorio",schedule), ("Rutina semanal",weekly_reminder), ("Ver recordatorios",list_reminders), ("Cancelar recordatorio",cancel_reminder),
+        ("Crear recordatorio",schedule), ("Rutina semanal",weekly_reminder), ("Rutina mensual",monthly_reminder), ("Horario de silencio",quiet_settings), ("Resumen del día",show_briefing), ("Activar/desactivar resumen al abrir",toggle_briefing), ("Ver recordatorios",list_reminders), ("Cancelar recordatorio",cancel_reminder),
         ("Investigar en Wikipedia",research_topic), ("Analizar documento / PDF / Word",document), ("Preparar lector PDF",prepare_pdf),
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
@@ -1619,6 +1654,8 @@ def main():
     start_worker(discover_audio)
     hud.write_log("SYS: Voz activa. Prueba el sonido o activa conversación continua. La escucha no se inicia sola.")
     hud.set_state("SLEEPING")
+    if prefs["briefing"] and store:
+        QTimer.singleShot(1000,show_briefing)
     try:
         hud.root.mainloop()
     finally:
