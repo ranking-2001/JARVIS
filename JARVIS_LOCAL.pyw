@@ -17,7 +17,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -110,6 +110,7 @@ def main():
     toolbar.addWidget(update)
     speech = {"enabled": prefs["voice"], "neural": prefs["neural"], "memory": False, "embedding": ""}
     research_enabled={"on":False}
+    mobile={"pair":None,"server":None,"thread":None}
     store = None
     try:
         store = LocalStore()
@@ -1068,6 +1069,83 @@ def main():
                 hud.write_log("SYS: Informe guardado · "+ident)
         extra(work)
 
+    def stop_mobile():
+        pair=mobile["pair"]
+        server=mobile["server"]
+        mobile.update(pair=None,server=None,thread=None)
+        if pair:
+            pair.close()
+        if server:
+            # shutdown must run outside the server's own thread.
+            server.shutdown()
+            server.server_close()
+        if pair:
+            hud.write_log("SYS: Sesión móvil cerrada.")
+
+    def mobile_connect():
+        if mobile["pair"]:
+            QMessageBox.information(window,"Sesión móvil","Ya existe una sesión. Puedes cerrarla desde Herramientas.")
+            return
+        if QMessageBox.question(window,"Conexión móvil local","¿Abrir una sesión temporal de texto de 15 minutos en tu red privada? Cada mensaje requiere aprobación en este PC. No se comparten archivos, memoria, cámara ni control del sistema. Se necesita un certificado HTTPS ya confiable para el móvil.")!=QMessageBox.StandardButton.Yes:
+            return
+        import psutil,socket
+        addresses=[]
+        for entries in psutil.net_if_addrs().values():
+            for item in entries:
+                if item.family==socket.AF_INET:
+                    try:
+                        value=validate_lan_address(item.address)
+                        if value not in addresses: addresses.append(value)
+                    except ValueError:
+                        pass
+        if not addresses:
+            QMessageBox.warning(window,"Móvil","No hay una interfaz IPv4 privada disponible.")
+            return
+        address,ok=QInputDialog.getItem(window,"Red privada","Dirección local de este ordenador:",addresses,0,False)
+        if not ok: return
+        cert,_=QFileDialog.getOpenFileName(window,"Certificado HTTPS confiable para el móvil","","Certificado PEM (*.pem *.crt)")
+        if not cert: return
+        key,_=QFileDialog.getOpenFileName(window,"Clave privada del certificado seleccionado (no se comparte)","","Clave PEM (*.pem *.key)")
+        if not key: return
+        try:
+            pair=MobilePairing()
+            server,thread=start_mobile_server(address,cert,key,pair)
+            mobile.update(pair=pair,server=server,thread=thread)
+            QMessageBox.information(window,"Conectar móvil",
+                f"En tu navegador autorizado abre https://{address}:8765/ únicamente si el certificado coincide y es confiable.\n\nClave temporal: {pair.token}\n\nNo la compartas. La sesión caduca en 15 minutos. Si el navegador no confía en el certificado, cierra la sesión; no desactives protecciones.")
+            hud.write_log("SYS: Sesión móvil local temporal activa. Cerrar sesión móvil la detiene.")
+        except Exception as exc:
+            QMessageBox.warning(window,"Móvil",str(exc)[:240])
+
+    def tick_mobile():
+        pair=mobile["pair"]
+        if not pair:
+            return
+        if pair.status()["state"]=="expired":
+            stop_mobile()
+            return
+        if busy.locked() or pair.status()["state"]!="pending":
+            return
+        text=pair.take()
+        if not text:
+            return
+        if QMessageBox.question(window,"Petición desde el móvil","¿Responder a este mensaje con el modelo local y enviar la respuesta solo a esa sesión?\n\n"+text)!=QMessageBox.StandardButton.Yes:
+            pair.finish("Solicitud rechazada en el ordenador.")
+            return
+        def work():
+            try:
+                # A separate conversation: no desktop history, skills, memories or tools.
+                isolated=LocalChat(selected["model"])
+                answer=isolated.ask(text,cancelled=lambda:cancelled.is_set() or pair.status()["state"]=="expired")
+                pair.finish(answer)
+            except Exception:
+                pair.finish("No se pudo completar la petición local.")
+        extra(work)
+
+    mobile_timer=QTimer(window)
+    mobile_timer.timeout.connect(tick_mobile)
+    mobile_timer.start(1000)
+
     def prepare_wake():
         if QMessageBox.question(window,"Activación ligera","¿Preparar OpenWakeWord y el modelo local Hey JARVIS? No se activa el micrófono durante la instalación.")!=QMessageBox.StandardButton.Yes:
             return
@@ -1114,7 +1192,7 @@ def main():
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
         ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app),
-        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Preparar voz Piper",prepare_piper)]:
+        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)
@@ -1130,6 +1208,7 @@ def main():
     hud._app.aboutToQuit.connect(continuous_on.clear)
     hud._app.aboutToQuit.connect(wake_on.clear)
     hud._app.aboutToQuit.connect(permissions.clear)
+    hud._app.aboutToQuit.connect(stop_mobile)
     start_worker(discover)
     start_worker(discover_audio)
     hud.write_log("SYS: Voz activa. Prueba el sonido o activa conversación continua. La escucha no se inicia sola.")
