@@ -436,6 +436,8 @@ class HudCanvas(QWidget):
         self._blink_tick = 0
         self._particles: list[list[float]] = []
         self._face_px: QPixmap | None = None
+        self.local_avatar = False
+        self.audio_level = 0.0
         self._load_face(face_path)
 
         self._tmr = QTimer(self)
@@ -600,8 +602,41 @@ class HudCanvas(QWidget):
             p.drawLine(QPointF(bx, by), QPointF(bx + dx * bl, by))
             p.drawLine(QPointF(bx, by), QPointF(bx, by + dy * bl))
 
-        # face
-        if self._face_px:
+        # Optional synthetic avatar, independent of camera or facial identification.
+        if self.local_avatar:
+            r=fw*.25
+            turn=.28*math.sin(self._tick*.022)
+            def projected(x,y,z):
+                xx=x*math.cos(turn)+z*math.sin(turn)
+                zz=-x*math.sin(turn)+z*math.cos(turn)
+                return QPointF(cx+r*xx/(1+.18*zz),cy+r*y/(1+.18*zz))
+            def contour(points,color,width=1.3,close=False):
+                p.setPen(QPen(color,width))
+                for i in range(len(points)-1):
+                    p.drawLine(projected(*points[i]),projected(*points[i+1]))
+                if close:
+                    p.drawLine(projected(*points[-1]),projected(*points[0]))
+            # Project a parametric head mesh in three dimensions.
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            def head(lat,lon):
+                y=1.1*math.sin(lat)
+                taper=.83-.16*max(0,math.sin(lat))
+                return taper*math.cos(lat)*math.sin(lon),y,.63*math.cos(lat)*math.cos(lon)
+            for lat in (-1.1,-.8,-.5,-.2,.1,.4,.7,1.0):
+                contour([head(lat,-math.pi+i*math.tau/36) for i in range(37)],qcol(C.PRI,80))
+            for lon in (-2.4,-1.8,-1.2,-.6,0,.6,1.2,1.8,2.4,3.14):
+                contour([head(-1.48+i*2.96/24,lon) for i in range(25)],qcol(C.PRI,100))
+            for sign in (-1,1):
+                contour([(sign*.15,-.25,.62),(sign*.31,-.29,.57),(sign*.50,-.24,.46),
+                         (sign*.32,-.17,.57),(sign*.15,-.25,.62)],qcol(C.ACC,230),2)
+            contour([(0,-.18,.68),(-.10,.13,.77),(.09,.15,.77),(0,-.18,.68)],qcol(C.PRI,150))
+            mouth=.035+(.17*min(1.0,max(0.0,self.audio_level)) if self.speaking else 0)
+            if self.speaking and self.audio_level==0:
+                mouth=.04+.05*abs(math.sin(self._tick*.6))
+            contour([(-.24,.40,.56),(-.10,.40-mouth,.63),(.10,.40-mouth,.63),
+                     (.24,.40,.56),(.10,.40+mouth,.63),(-.10,.40+mouth,.63)],
+                    qcol(C.ACC,220),2,True)
+        elif self._face_px:
             fsz    = int(fw * 0.62 * self._scale)
             scaled = self._face_px.scaled(
                 fsz, fsz,

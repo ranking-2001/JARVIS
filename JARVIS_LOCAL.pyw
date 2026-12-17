@@ -14,7 +14,7 @@ import threading
 from collections import deque
 from pathlib import Path
 import numpy as np
-from PyQt6.QtCore import QObject, pyqtSignal, QTimer
+from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
 from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS
@@ -26,9 +26,16 @@ class Signals(QObject):
     wake = pyqtSignal()
     busy_ui = pyqtSignal()
     report = pyqtSignal(str, str)
+    audio_level = pyqtSignal(float)
 
 def main():
     os.chdir(Path(__file__).resolve().parent)
+    local_data_dir().mkdir(parents=True,exist_ok=True)
+    app = upstream.QApplication.instance() or upstream.QApplication(sys.argv)
+    guard=QLockFile(str(local_data_dir()/"hud.lock"))
+    if not guard.tryLock(0):
+        QMessageBox.information(None,"JARVIS","Ya hay una ventana de JARVIS abierta.")
+        return
     # Only this entry point skips the cloud setup and global cloud-capable dictation.
     upstream.MainWindow._check_config = lambda self: True
     upstream.MainWindow._init_dictado = lambda self, cfg: None
@@ -37,6 +44,7 @@ def main():
     window.setWindowTitle("JARVIS 8.0 · MARK IX | Voz local (preview)")
     chat = LocalChat()
     signals = Signals()
+    signals.audio_level.connect(lambda value: setattr(window.hud,"audio_level",value))
     busy = threading.Lock()
     cancelled = threading.Event()
     stopping = threading.Event()
@@ -73,6 +81,9 @@ def main():
     audio_toolbar.addWidget(tools)
     neural = QCheckBox("Piper local")
     audio_toolbar.addWidget(neural)
+    avatar = QCheckBox("Avatar 3D")
+    avatar.toggled.connect(lambda value: setattr(window.hud,"local_avatar",value))
+    audio_toolbar.addWidget(avatar)
     gaming = QCheckBox("Modo ligero")
     audio_toolbar.addWidget(gaming)
     memory_enabled = QCheckBox("Usar notas")
@@ -218,7 +229,10 @@ def main():
             for i in range(0, len(samples), 1024):
                 if cancelled.is_set() or stopping.is_set():
                     break
-                output.write(samples[i:i+1024].reshape(-1,1))
+                block=samples[i:i+1024]
+                signals.audio_level.emit(min(1.0,float(np.sqrt(np.mean(block*block)))*5))
+                output.write(block.reshape(-1,1))
+        signals.audio_level.emit(0.0)
 
     def speak(text):
         # Windows SAPI is offline and uses installed system voices only.
@@ -979,7 +993,10 @@ def main():
     threading.Thread(target=discover_audio, daemon=True).start()
     hud.write_log("SYS: Voz activa. Prueba el sonido o activa conversación continua. La escucha no se inicia sola.")
     hud.set_state("SLEEPING")
-    hud.root.mainloop()
+    try:
+        hud.root.mainloop()
+    finally:
+        guard.unlock()
 
 if __name__ == "__main__":
     main()
