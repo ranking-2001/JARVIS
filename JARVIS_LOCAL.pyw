@@ -11,13 +11,14 @@ import webbrowser
 import sys
 import subprocess
 import threading
+import queue
 from collections import deque
 from pathlib import Path
 import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -43,9 +44,9 @@ def main():
     upstream.MainWindow._init_dictado = lambda self, cfg: None
     hud = upstream.JarvisUI("face.png")
     window = hud._win
-    window.setWindowTitle("JARVIS 8.2 · MARK IX | Voz local (preview)")
+    window.setWindowTitle("JARVIS 8.3 · MARK IX | Voz local (preview)")
     prefs=load_preferences()
-    chat = LocalChat(prefs['model'] or 'qwen3.5:2b')
+    chat = create_local_chat(prefs['provider'],prefs['model'] or ('qwen3.5:2b' if prefs['provider']=='ollama' else ''))
     signals = Signals()
     signals.audio_level.connect(lambda value: setattr(window.hud,"audio_level",value))
     busy = threading.Lock()
@@ -65,7 +66,12 @@ def main():
     toolbar = QToolBar("Motor local", window)
     toolbar.setMovable(False)
     window.addToolBar(toolbar)
-    toolbar.addWidget(QLabel("  Ollama local  "))
+    toolbar.addWidget(QLabel("  Motor local  "))
+    provider=QComboBox()
+    for key,(label,port) in LOCAL_PROVIDERS.items():
+        provider.addItem(label,key)
+    provider.setCurrentIndex(provider.findData(prefs["provider"]))
+    toolbar.addWidget(provider)
     model = QComboBox()
     model.setEditable(True)
     model.addItem(chat.model)
@@ -107,6 +113,9 @@ def main():
     voice = QCheckBox("Voz activa")
     voice.setChecked(prefs["voice"])
     toolbar.addWidget(voice)
+    stream_voice=QCheckBox("Voz progresiva")
+    stream_voice.setChecked(prefs["stream_voice"])
+    toolbar.addWidget(stream_voice)
     stop = QPushButton("Interrumpir")
     toolbar.addWidget(stop)
     reset = QPushButton("Borrar conversación")
@@ -139,8 +148,10 @@ def main():
     gaming.toggled.connect(gaming_mode)
     neural.toggled.connect(lambda value: speech.update(neural=value))
     memory_enabled.toggled.connect(lambda value: speech.update(memory=value))
-    selected = {"model": chat.model, "input": None, "output": None}
+    selected = {"model": chat.model, "provider": prefs["provider"], "input": None, "output": None}
     recognizer = {"engine": None, "language": prefs["language"]}
+    speech["stream"]=prefs["stream_voice"]
+    stream_voice.toggled.connect(lambda value: speech.update(stream=value))
     voice.toggled.connect(lambda value: speech.update(enabled=value))
     model.currentTextChanged.connect(lambda value: selected.update(model=value.strip()))
     input_device.currentIndexChanged.connect(lambda _: selected.update(input=input_device.currentData()))
@@ -151,7 +162,7 @@ def main():
     gaming.setChecked(prefs["light"])
     def save_current_preferences():
         try:
-            save_preferences({"model":selected["model"],"voice":voice.isChecked(),"neural":neural.isChecked(),"avatar":avatar.isChecked(),"light":gaming.isChecked(),"input_name":input_device.currentText() if input_device.currentData() is not None else "","output_name":output_device.currentText() if output_device.currentData() is not None else "","language":recognizer["language"],"auto_model":prefs["auto_model"]})
+            save_preferences({"model":selected["model"],"voice":voice.isChecked(),"neural":neural.isChecked(),"avatar":avatar.isChecked(),"light":gaming.isChecked(),"input_name":input_device.currentText() if input_device.currentData() is not None else "","output_name":output_device.currentText() if output_device.currentData() is not None else "","language":recognizer["language"],"auto_model":prefs["auto_model"],"provider":selected["provider"],"stream_voice":stream_voice.isChecked()})
         except OSError as exc:
             hud.write_log("ERR: Preferencias: "+str(exc)[:100])
     def finish_ui():
@@ -159,10 +170,10 @@ def main():
             check.blockSignals(True)
             check.setChecked(False)
             check.blockSignals(False)
-        for widget in (mic, model, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled):
+        for widget in (mic, model, provider, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled, stream_voice):
             widget.setEnabled(True)
         hud.set_state("SLEEPING")
-        window.setWindowTitle("JARVIS 8.2 · MARK IX | Voz local (preview)")
+        window.setWindowTitle("JARVIS 8.3 · MARK IX | Voz local (preview)")
     signals.finished.connect(finish_ui)
 
     def update_models(names):
@@ -196,7 +207,9 @@ def main():
 
     def discover():
         try:
-            names=installed_models()
+            current=selected["provider"]
+            names=provider_models(current)
+            if selected["provider"]!=current: return
             if not stopping.is_set(): signals.models.emit(names)
         except Exception as exc:
             hud.write_log("ERR: " + str(exc))
@@ -222,10 +235,21 @@ def main():
         if not stopping.is_set(): signals.devices.emit(ins, outs)
 
     def lock_ui():
-        for widget in (mic, model, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled):
+        for widget in (mic, model, provider, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled, stream_voice):
             widget.setEnabled(False)
     signals.busy_ui.connect(lock_ui)
     signals.report.connect(hud.show_content)
+    def change_provider():
+        nonlocal chat
+        if busy.locked(): return
+        selected["provider"]=provider.currentData()
+        chat=create_local_chat(selected["provider"],"")
+        model.clear()
+        selected["model"]=""
+        save_current_preferences()
+        hud.write_log("SYS: Motor cambiado. Selecciona un modelo ya instalado; no se envían datos a servicios externos.")
+        start_worker(discover)
+    provider.currentIndexChanged.connect(change_provider)
     refresh.clicked.connect(lambda: start_worker(discover))
 
     def interrupt():
@@ -403,6 +427,8 @@ def main():
             return None
 
     def answer_turn(text, context="", images=None):
+        if images and selected["provider"]!="ollama":
+            raise RuntimeError("La visión de esta edición requiere seleccionar Ollama.")
         if not text or cancelled.is_set() or stopping.is_set():
             return
         hud.set_state("THINKING")
@@ -431,19 +457,55 @@ def main():
                     hud.write_log("SYS: Memoria semántica no disponible; usando búsqueda textual: "+str(exc)[:100])
             context = (context + "\nNotas seleccionadas: " + notes).strip()
         last_update=[0.0]
+        progressive=speech["stream"] and speech["enabled"] and not barge["enabled"]
+        segments=SpeechSegments()
+        pending=queue.Queue(maxsize=32)
+        voice_stop=threading.Event()
+        speaker_thread=None
+        if progressive:
+            def playback():
+                while not voice_stop.is_set() and not cancelled.is_set() and not stopping.is_set():
+                    try:
+                        part=pending.get(timeout=.1)
+                    except queue.Empty:
+                        continue
+                    if part is None: break
+                    speak(part)
+            speaker_thread=threading.Thread(target=playback,daemon=True,name="LocalProgressiveVoice")
+            speaker_thread.start()
+        def enqueue(part):
+            while not voice_stop.is_set() and not cancelled.is_set() and not stopping.is_set():
+                if not speaker_thread or not speaker_thread.is_alive(): return
+                try:
+                    pending.put(part,timeout=.1)
+                    return
+                except queue.Full: pass
         def progress(partial):
             now=time.monotonic()
             if now-last_update[0]>.25 and not cancelled.is_set():
                 last_update[0]=now
                 hud.show_content("Respuesta en curso",partial)
-        answer = chat.ask(text, context=context, images=images, on_chunk=progress,
-                          cancelled=lambda: cancelled.is_set() or stopping.is_set())
-        if not cancelled.is_set() and not stopping.is_set():
-            hud.write_log("JARVIS: " + answer)
-            hud.show_content("Conversación local", answer)
-            speak(answer)
-            return answer
-        return None
+            if progressive:
+                for sentence in segments.feed(partial): enqueue(sentence)
+        try:
+            answer=chat.ask(text,context=context,images=images,on_chunk=progress,
+                            cancelled=lambda:cancelled.is_set() or stopping.is_set())
+            if not cancelled.is_set() and not stopping.is_set():
+                hud.write_log("JARVIS: "+answer)
+                hud.show_content("Conversación local",answer)
+                if progressive:
+                    for part in segments.feed(answer,final=True): enqueue(part)
+                    enqueue(None)
+                    while speaker_thread.is_alive() and not cancelled.is_set() and not stopping.is_set():
+                        speaker_thread.join(.1)
+                else:
+                    speak(answer)
+                return answer
+            return None
+        finally:
+            voice_stop.set()
+            if speaker_thread and speaker_thread.is_alive():
+                speaker_thread.join(2)
 
     def confirm_direct_action(request):
         if request["expired"] or stopping.is_set():
@@ -630,7 +692,7 @@ def main():
     signals.standby.connect(standby_view)
 
     def wake_view():
-        window.setWindowTitle("JARVIS 8.2 · conversación activa")
+        window.setWindowTitle("JARVIS 8.3 · conversación activa")
         wake.blockSignals(True)
         wake.setChecked(False)
         wake.blockSignals(False)
@@ -999,7 +1061,7 @@ def main():
     def recommend_model():
         def work():
             import psutil
-            names=installed_models()
+            names=provider_models(selected["provider"])
             name=choose_local_model(names,preferred="gemma4:12b",free_gb=psutil.virtual_memory().available/2**30)
             if name:
                 hud.write_log("SYS: Modelo recomendado según RAM disponible: "+name+". Selecciónalo en el menú.")
@@ -1264,7 +1326,7 @@ def main():
         def work():
             try:
                 # A separate conversation: no desktop history, skills, memories or tools.
-                isolated=LocalChat(selected["model"])
+                isolated=create_local_chat(selected["provider"],selected["model"])
                 answer=isolated.ask(text,cancelled=lambda:cancelled.is_set() or pair.status()["state"]=="expired")
                 pair.finish(answer)
             except Exception:
