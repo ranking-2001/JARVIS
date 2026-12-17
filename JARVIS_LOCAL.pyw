@@ -1,5 +1,7 @@
 """Shadelight MARK IX HUD with a local Ollama text/voice entry point."""
 import os
+import sys
+import subprocess
 import threading
 from pathlib import Path
 import numpy as np
@@ -33,13 +35,18 @@ def main():
     toolbar.addWidget(model)
     mic = QPushButton("Hablar (6 s)")
     toolbar.addWidget(mic)
-    voice = QCheckBox("Leer respuestas")
+    voice = QCheckBox("Voz activa")
+    voice.setChecked(True)
     toolbar.addWidget(voice)
     stop = QPushButton("Interrumpir")
     toolbar.addWidget(stop)
     reset = QPushButton("Borrar conversación")
     toolbar.addWidget(reset)
-    speech = {"enabled": False}
+    test_voice = QPushButton("Probar voz")
+    toolbar.addWidget(test_voice)
+    update = QPushButton("Actualizar")
+    toolbar.addWidget(update)
+    speech = {"enabled": True}
     selected = {"model": chat.model}
     recognizer = {"engine": None}
     voice.toggled.connect(lambda value: speech.update(enabled=value))
@@ -62,11 +69,17 @@ def main():
             pythoncom.CoInitialize()
             try:
                 speaker = win32com.client.Dispatch("SAPI.SpVoice")
+                speaker.Volume = 100
+                speaker.Rate = -1
                 for token in speaker.GetVoices():
-                    if any(lang.strip().lower().endswith("0a") or lang.strip().lower().endswith("0a;")
-                           for lang in token.GetAttribute("Language").split(";")):
-                        speaker.Voice = token
-                        break
+                    try:
+                        languages = token.GetAttribute("Language").split(";")
+                        if any((int(lang.strip(), 16) & 0x3ff) == 0x0a for lang in languages if lang.strip()):
+                            speaker.Voice = token
+                            break
+                    except Exception:
+                        continue
+                hud.write_log("SYS: Voz de Windows: " + speaker.Voice.GetDescription())
                 if cancelled.is_set():
                     return
                 hud.set_state("SPEAKING")
@@ -144,11 +157,42 @@ def main():
         chat.reset()
         hud.write_log("SYS: Contexto local borrado; el registro visible permanece hasta cerrar.")
 
+    def voice_demo():
+        if not busy.acquire(blocking=False):
+            hud.write_log("SYS: Hay una solicitud en curso.")
+            return
+        cancelled.clear()
+        def demo():
+            try:
+                speak("A su servicio, señor. El sistema de voz está operativo.")
+            finally:
+                hud.set_state("SLEEPING" if hud.muted else "LISTENING")
+                busy.release()
+                signals.finished.emit()
+        threading.Thread(target=demo, daemon=True).start()
+
+    def update_app():
+        if busy.locked():
+            QMessageBox.information(window, "Actualizar", "Termina primero la conversación en curso.")
+            return
+        if QMessageBox.question(window, "Actualizar JARVIS",
+                "Se cerrará JARVIS y se abrirá el actualizador. ¿Continuar?") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            subprocess.Popen([sys.executable, str(Path(__file__).with_name("ACTUALIZAR_JARVIS.pyw"))],
+                             cwd=str(Path(__file__).resolve().parent),
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            hud._app.quit()
+        except OSError as exc:
+            QMessageBox.warning(window, "Actualizar", str(exc))
+
+    test_voice.clicked.connect(voice_demo)
+    update.clicked.connect(update_app)
     mic.clicked.connect(record)
     reset.clicked.connect(clear)
     hud.on_text_command = lambda text: run(text)
     hud._app.aboutToQuit.connect(stopping.set)
-    hud.write_log("SYS: Modo local experimental. No se usa Gemini. El micrófono solo se graba al pulsar Hablar.")
+    hud.write_log("SYS: Voz activada. Pulsa Probar voz para comprobar el sonido sin Ollama. Micrófono bajo demanda.")
     hud.set_state("LISTENING")
     hud.root.mainloop()
 
