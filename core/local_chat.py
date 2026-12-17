@@ -282,7 +282,7 @@ class LocalStore:
             return items
 
 def terms(text):
-    text=unicodedata.normalize("NFKD",text.lower())
+    text="".join(ch for ch in unicodedata.normalize("NFKD",text.lower()) if not unicodedata.combining(ch))
     return {w for w in re.findall(r"[a-z0-9]{3,}",text) if w not in {"para","que","con","como","una","por","del","los","las","esta","este"}}
 
 def select_excerpt(text, question, limit=6000):

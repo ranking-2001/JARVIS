@@ -17,7 +17,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -73,6 +73,8 @@ def main():
     audio_toolbar.addWidget(tools)
     neural = QCheckBox("Piper local")
     audio_toolbar.addWidget(neural)
+    gaming = QCheckBox("Modo ligero")
+    audio_toolbar.addWidget(gaming)
     memory_enabled = QCheckBox("Usar notas")
     audio_toolbar.addWidget(memory_enabled)
     mic = QPushButton("Hablar")
@@ -95,6 +97,12 @@ def main():
     except Exception as exc:
         hud.write_log("ERR: No se pudo preparar la memoria local: " + str(exc)[:180])
     piper = {"voice": None}
+    game = {"on": False}
+    def gaming_mode(value):
+        game["on"] = value
+        window.hud._tmr.setInterval(100 if value else 33)
+        hud.write_log("SYS: Modo ligero activo (10 FPS y voz de sistema)." if value else "SYS: Modo visual normal.")
+    gaming.toggled.connect(gaming_mode)
     neural.toggled.connect(lambda value: speech.update(neural=value))
     memory_enabled.toggled.connect(lambda value: speech.update(memory=value))
     selected = {"model": chat.model, "input": None, "output": None}
@@ -121,7 +129,9 @@ def main():
         if previous in names:
             model.setCurrentText(previous)
         elif names:
-            model.setCurrentIndex(0)
+            import psutil
+            recommendation=choose_local_model(names, preferred="gemma4:12b", free_gb=psutil.virtual_memory().available/2**30)
+            model.setCurrentText(recommendation or names[0])
         else:
             model.setEditText(previous)
         hud.write_log("SYS: " + str(len(names)) + " modelos locales detectados.")
@@ -209,7 +219,7 @@ def main():
         # Windows SAPI is offline and uses installed system voices only.
         if not speech["enabled"] or cancelled.is_set() or stopping.is_set():
             return
-        if speech["neural"]:
+        if speech["neural"] and not game["on"]:
             try:
                 speak_piper(text)
                 return
@@ -293,7 +303,7 @@ def main():
             return
         hud.set_state("THINKING")
         if speech["memory"] and store:
-            notes = "\n".join(note for _, note in store.notes())[:1800]
+            notes = store.relevant_notes(text)
             context = (context + "\nNotas seleccionadas: " + notes).strip()
         last_update=[0.0]
         def progress(partial):
@@ -307,6 +317,8 @@ def main():
             hud.write_log("JARVIS: " + answer)
             hud.show_content("Conversación local", answer)
             speak(answer)
+            return answer
+        return None
 
     def run(text=None, record=False, loop=False, wait_wake=False):
         if not busy.acquire(blocking=False):
@@ -504,6 +516,27 @@ def main():
         if ok and ident.strip():
             extra(lambda: hud.write_log("SYS: Nota eliminada." if store.forget(ident.strip()) else "SYS: No se encontró esa nota."))
 
+    def edit_note():
+        if not need_store():
+            return
+        ident,ok=QInputDialog.getText(window,"Editar nota","Identificador de la nota:")
+        if not ok or not ident.strip():
+            return
+        old=next((n for i,n in store.notes() if i==ident.strip()),None)
+        if old is None:
+            QMessageBox.information(window,"Memoria","No se encontró esa nota.")
+            return
+        note,ok=QInputDialog.getMultiLineText(window,"Editar nota","Texto:",old)
+        if ok and note.strip():
+            extra(lambda: hud.write_log("SYS: Nota actualizada." if store.edit_note(ident.strip(),note) else "SYS: No encontrada."))
+
+    def search_notes():
+        if not need_store():
+            return
+        query,ok=QInputDialog.getText(window,"Buscar notas","Término de búsqueda:")
+        if ok and query.strip():
+            extra(lambda: signals.report.emit("Notas relevantes",store.relevant_notes(query) or "Sin coincidencias."))
+
     def schedule():
         if not need_store():
             return
@@ -511,8 +544,11 @@ def main():
         if not ok or not text.strip():
             return
         minutes, ok = QInputDialog.getInt(window, "Recordatorio", "Minutos hasta el aviso:", 15, 1, 10080)
+        if not ok:
+            return
+        repeat,ok=QInputDialog.getInt(window,"Repetición","Repetir cada cuántos minutos (0 = una sola vez):",0,0,10080)
         if ok:
-            extra(lambda: hud.write_log("SYS: Recordatorio creado · " + store.schedule(text,minutes)))
+            extra(lambda: hud.write_log("SYS: Recordatorio creado · " + store.schedule(text,minutes,repeat)))
 
     def list_reminders():
         if not need_store():
@@ -556,12 +592,12 @@ def main():
             extra(work)
 
     def document():
-        filename, _ = QFileDialog.getOpenFileName(window,"Seleccionar documento","","Texto (*.txt *.md *.csv *.json *.log)")
+        filename, _ = QFileDialog.getOpenFileName(window,"Seleccionar documento","","Documentos (*.txt *.md *.csv *.json *.log *.pdf *.docx)")
         if not filename:
             return
         question, ok = QInputDialog.getText(window,"Analizar documento","Pregunta:",text="Resume el documento.")
         if ok and question.strip():
-            extra(lambda: answer_turn(question, read_document(filename)))
+            extra(lambda: answer_turn(question, read_document(filename,question)))
 
     def analyze_image():
         filename, _ = QFileDialog.getOpenFileName(window,"Seleccionar imagen","","Imágenes (*.png *.jpg *.jpeg *.webp)")
@@ -691,9 +727,53 @@ def main():
             if cancelled.is_set():
                 return
             hud.write_log("SYS: Investigador · preparando informe local a partir de referencias públicas.")
-            answer_turn("Elabora un informe en español con resumen, hechos verificables, limitaciones y referencias sobre "+query+". No inventes fuentes ni actualizaciones.",sources)
+            report=answer_turn("Elabora un informe en español con resumen, hechos verificables, limitaciones y referencias sobre "+query+". No inventes fuentes ni actualizaciones.",sources)
+            if report and store and not cancelled.is_set():
+                ident=store.save_report(query,report+"\n\nFuentes:\n"+sources)
+                hud.write_log("SYS: Informe guardado localmente · "+ident)
             if not cancelled.is_set():
                 hud.write_log("SYS: Fuentes consultadas:\n"+sources)
+        extra(work)
+
+    def show_reports():
+        if not need_store():
+            return
+        extra(lambda: signals.report.emit("Informes guardados","\n".join(i+" · "+t for i,t in store.reports()) or "No hay informes."))
+
+    def read_report():
+        if not need_store():
+            return
+        ident,ok=QInputDialog.getText(window,"Consultar informe","Identificador:")
+        if ok and ident.strip():
+            extra(lambda: signals.report.emit("Informe local",store.report(ident.strip()) or "No encontrado."))
+
+    def delete_report():
+        if not need_store():
+            return
+        ident,ok=QInputDialog.getText(window,"Eliminar informe","Identificador:")
+        if ok and ident.strip() and QMessageBox.question(window,"Eliminar","¿Eliminar el informe seleccionado?")==QMessageBox.StandardButton.Yes:
+            extra(lambda: hud.write_log("SYS: Informe eliminado." if store.delete_report(ident.strip()) else "SYS: No encontrado."))
+
+    def prepare_pdf():
+        if QMessageBox.question(window,"Lectura PDF","¿Instalar la dependencia pypdf en el entorno de JARVIS?")==QMessageBox.StandardButton.Yes:
+            def work():
+                folder=local_data_dir()
+                folder.mkdir(parents=True,exist_ok=True)
+                with (folder/"pdf-install.log").open("a",encoding="utf-8") as log:
+                    subprocess.run([str(Path(sys.executable).with_name("python.exe")),"-m","pip","install","pypdf"],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=300,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+                hud.write_log("SYS: Lector PDF preparado.")
+            extra(work)
+
+    def recommend_model():
+        def work():
+            import psutil
+            names=installed_models()
+            name=choose_local_model(names,preferred="gemma4:12b",free_gb=psutil.virtual_memory().available/2**30)
+            if name:
+                hud.write_log("SYS: Modelo recomendado según RAM disponible: "+name+". Selecciónalo en el menú.")
+                signals.report.emit("Modelo recomendado",name)
+            else:
+                hud.write_log("SYS: No hay modelos locales instalados.")
         extra(work)
 
     def prepare_piper():
@@ -716,13 +796,13 @@ def main():
 
     menu = QMenu(tools)
     for label, fn in [
-        ("Guardar nota privada",remember), ("Ver notas",list_notes), ("Eliminar nota",forget),
+        ("Guardar nota privada",remember), ("Ver notas",list_notes), ("Editar nota",edit_note), ("Buscar notas relevantes",search_notes), ("Eliminar nota",forget),
         ("Crear recordatorio",schedule), ("Ver recordatorios",list_reminders), ("Cancelar recordatorio",cancel_reminder),
-        ("Investigar en Wikipedia",research_topic), ("Analizar documento de texto",document),
+        ("Investigar en Wikipedia",research_topic), ("Analizar documento / PDF / Word",document), ("Preparar lector PDF",prepare_pdf),
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
         ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app),
-        ("Agente de investigación",research_agent), ("Preparar voz Piper",prepare_piper)]:
+        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)
