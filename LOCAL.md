@@ -58,6 +58,7 @@ Inspirada en los contratos de `providers/base.py`, `providers/engine_pipeline.py
 - Distribución de ventanas en mitades y cuartos del monitor actual, mediante selección visible y verificación de identidad y geometría. No cierra aplicaciones ni fuerza cambios sobre ventanas protegidas.
 - Personalización del color del HUD mediante la paleta existente de Shadelight y objetivo de FPS configurable; el modo ligero conserva su límite.
 - Informe de CPU, RAM, GPU, VRAM y temperatura con indicación de sensores no disponibles.
+- Menú de herramientas organizado por ocho categorías; se conservan todas las acciones previas.
 
 ## Validación
 Las comprobaciones de GitHub Actions cubren sintaxis, lógica del núcleo, arranque y cierre del HUD offscreen y DPAPI en Windows. Las pruebas de modelo usan respuestas simuladas. El historial de resultados está en la pestaña Actions del repositorio. La edición sigue siendo una preview: no se han probado SAPI, Piper, Whisper, cámara, Ollama real ni hardware del usuario.
