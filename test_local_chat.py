@@ -225,5 +225,18 @@ class AudioAndPreferenceTests(unittest.TestCase):
         self.assertEqual(local_intent("¿Qué hora es?"),"time")
         self.assertIsNone(local_intent("qué hora es y abre algo"))
 
+class NewsTests(unittest.TestCase):
+    def test_headlines_keep_publication_source_and_safe_url(self):
+        from core.local_chat import news_headlines
+        rss=b"<rss><channel><item><title>Test</title><source>Medio</source><pubDate>Fecha</pubDate><link>https://news.google.com/rss/articles/abc</link></item><item><title>Ignore</title><link>https://other.invalid</link></item></channel></rss>"
+        result=news_headlines("topic",fetch=lambda url:rss)
+        self.assertIn("Medio",result)
+        self.assertIn("Fecha",result)
+        self.assertNotIn("Ignore",result)
+    def test_reject_dtd(self):
+        from core.local_chat import news_headlines
+        with self.assertRaises(ValueError):
+            news_headlines("topic",fetch=lambda url:b"<!DOCTYPE foo><rss/>")
+
 if __name__ == "__main__":
     unittest.main()

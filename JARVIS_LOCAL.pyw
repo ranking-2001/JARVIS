@@ -17,7 +17,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -1036,6 +1036,38 @@ def main():
     job_timer.timeout.connect(tick_jobs)
     job_timer.start(10000)
 
+    def current_news():
+        if not allow("web","Consultar titulares públicos mediante Google News RSS."):
+            return
+        query,ok=QInputDialog.getText(window,"Actualidad","Tema público (solo se envía la consulta):")
+        if not ok or not query.strip():
+            return
+        def work():
+            sources=news_headlines(query)
+            if not sources:
+                raise RuntimeError("No se encontraron titulares accesibles.")
+            signals.report.emit("Titulares y fuentes",sources)
+            answer_turn("Resume los titulares sobre "+query+". Son titulares, no artículos leídos. No presentes afirmaciones sin confirmar. Indica medios y fechas.",sources)
+            if not cancelled.is_set():
+                hud.write_log("SYS: Titulares consultados:\n"+sources)
+        extra(work)
+
+    def deep_research():
+        if not allow("web","Consultar Wikipedia y titulares de Google News RSS."):
+            return
+        query,ok=QInputDialog.getText(window,"Investigación con referencias","Tema público:")
+        if not ok or not query.strip():
+            return
+        def work():
+            sources=multi_source_research(query,include_news=True)
+            if not sources:
+                raise RuntimeError("No hay referencias disponibles.")
+            result=answer_turn("Prepara un informe sobre "+query+". Separa contexto enciclopédico de titulares de actualidad. No inventes citas ni afirmes haber leído los artículos. Señala contradicciones e incertidumbre.",sources)
+            if result and store and not cancelled.is_set():
+                ident=store.save_report(query,result+"\n\nFuentes:\n"+sources)
+                hud.write_log("SYS: Informe guardado · "+ident)
+        extra(work)
+
     def prepare_wake():
         if QMessageBox.question(window,"Activación ligera","¿Preparar OpenWakeWord y el modelo local Hey JARVIS? No se activa el micrófono durante la instalación.")!=QMessageBox.StandardButton.Yes:
             return
@@ -1082,7 +1114,7 @@ def main():
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
         ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app),
-        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Preparar voz Piper",prepare_piper)]:
+        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)

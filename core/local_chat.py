@@ -687,3 +687,51 @@ def local_intent(text):
     if normalized in ("estado del ordenador","estado del pc","cuanta ram libre tengo"):
         return "metrics"
     return None
+
+
+def news_headlines(query, fetch=None):
+    """Public RSS headlines only; no fetching articles or arbitrary destinations."""
+    import urllib.parse
+    import xml.etree.ElementTree as ET
+    query=query.strip()
+    if not query or len(query)>180:
+        raise ValueError("Consulta pública de hasta 180 caracteres.")
+    url="https://news.google.com/rss/search?"+urllib.parse.urlencode({"q":query,"hl":"es","gl":"ES","ceid":"ES:es"})
+    def default_fetch(url):
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self,*args,**kwargs): return None
+        opener=urllib.request.build_opener(NoRedirect())
+        req=urllib.request.Request(url,headers={"User-Agent":"JARVIS-Local/8.2"})
+        with opener.open(req,timeout=12) as res:
+            return res.read(300001)
+    data=(fetch or default_fetch)(url)
+    if len(data)>300000 or b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
+        raise ValueError("Feed no válido.")
+    root=ET.fromstring(data)
+    lines=[]
+    for item in root.findall("./channel/item")[:8]:
+        title=(item.findtext("title") or "").strip()[:250]
+        source=(item.findtext("source") or "").strip()[:120]
+        date=(item.findtext("pubDate") or "").strip()[:80]
+        link=(item.findtext("link") or "").strip()
+        if not title or not link.startswith("https://news.google.com/"):
+            continue
+        lines.append(f"{title}\nMedio: {source or 'No indicado'} · Fecha de publicación: {date or 'No indicada'}\n{link[:1000]}")
+    return "\n\n".join(lines)[:5200]
+
+def multi_source_research(query, include_news=False):
+    sections=[]
+    try:
+        wiki=research(query)
+        if wiki:
+            sections.append("REFERENCIAS ENCICLOPÉDICAS:\n"+wiki[:2700])
+    except Exception:
+        pass
+    if include_news:
+        try:
+            news=news_headlines(query)
+            if news:
+                sections.append("TITULARES RSS (sin leer artículos; fecha de publicación, no del suceso):\n"+news[:3000])
+        except Exception:
+            pass
+    return "\n\n".join(sections)
