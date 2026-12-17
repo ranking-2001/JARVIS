@@ -1234,3 +1234,93 @@ def estimated_mouth_shape(text,position):
     if ch in "ei": return (1.28,.6)
     if ch=="a": return (1.05,1.2)
     return (.92,.72)
+
+
+def encyclopedia_sources(topic,fetch=None):
+    """Retrieve bounded article extracts from a fixed public encyclopedia API."""
+    import urllib.parse
+    topic=topic.strip()
+    if not 1<=len(topic)<=180:
+        raise ValueError("Tema de 1 a 180 caracteres.")
+    params=urllib.parse.urlencode({"action":"query","generator":"search","gsrsearch":topic,
+        "gsrlimit":3,"prop":"extracts|info","explaintext":1,"exchars":3500,
+        "inprop":"url","format":"json","formatversion":2})
+    url="https://es.wikipedia.org/w/api.php?"+params
+    def get(url):
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self,*a,**kw): return None
+        req=urllib.request.Request(url,headers={"User-Agent":"JARVIS-Local/8.3 (personal reference research)"})
+        with urllib.request.build_opener(NoRedirect()).open(req,timeout=15) as response:
+            return response.read(180001)
+    data=(fetch or get)(url)
+    if len(data)>180000: raise RuntimeError("Respuesta de fuentes demasiado grande.")
+    rows=json.loads(data).get("query",{}).get("pages",[])
+    result=[]
+    for row in rows[:3]:
+        link=row.get("fullurl","")
+        title=row.get("title","")
+        excerpt=row.get("extract","")
+        if not isinstance(link,str) or not link.startswith("https://es.wikipedia.org/wiki/"): continue
+        if not isinstance(title,str) or not isinstance(excerpt,str) or not excerpt.strip(): continue
+        result.append({"id":len(result)+1,"title":title[:160],"url":link[:1000],"text":excerpt[:3500]})
+    return result
+
+def verified_findings(raw,sources):
+    """Check quotation existence mechanically, not semantic entailment."""
+    by_id={s["id"]:s for s in sources}
+    if not isinstance(raw,list): return []
+    def norm(text): return " ".join(unicodedata.normalize("NFC",text).casefold().split())
+    result=[]
+    seen=set()
+    for item in raw[:8]:
+        if not isinstance(item,dict): continue
+        ident=item.get("source")
+        claim=item.get("claim")
+        quote=item.get("quote")
+        if type(ident) is not int or ident not in by_id or ident in seen or not isinstance(claim,str) or not isinstance(quote,str): continue
+        quote=quote.strip()
+        claim=claim.strip()
+        if not claim or len(claim)>450 or not 4<=len(quote.split())<=20 or len(quote)>200: continue
+        if norm(quote) not in norm(by_id[ident]["text"]): continue
+        result.append({"source":ident,"claim":claim,"quote":quote})
+        seen.add(ident)
+    return result
+
+def parse_findings(text):
+    text=text.strip()
+    fence=chr(96)*3
+    if text.startswith(fence) and text.endswith(fence):
+        text=text[3:-3].strip()
+        if text.lower().startswith("json"): text=text[4:].strip()
+    try: return json.loads(text)
+    except ValueError: return []
+
+def evidence_report(topic,sources,findings):
+    body=["Informe de investigación: "+topic,
+          "Extractos parciales de Wikipedia. La coincidencia literal de cada cita se comprobó en código; la interpretación de la afirmación aún requiere revisión."]
+    if not findings:
+        body.append("No se pudieron validar citas propuestas por el modelo. Consulta las referencias.")
+    for item in findings:
+        body.append(f"- {item['claim']} [{item['source']}]\n  Cita comprobada: «{item['quote']}»")
+    body.append("Fuentes consultadas:")
+    for source in sources:
+        body.append(f"[{source['id']}] {source['title']} — {source['url']}")
+    return "\n\n".join(body)
+
+def staged_research(topic,ask,notify=lambda _:None,cancelled=lambda:False,source_fetch=encyclopedia_sources):
+    """Bounded plan -> retrieve -> verify -> write. No memory or action tools."""
+    def check():
+        if cancelled(): raise RuntimeError("Investigación interrumpida.")
+    check()
+    notify("PLAN · buscar referencias y evidencias sobre el tema autorizado")
+    sources=source_fetch(topic)
+    check()
+    if not sources: raise RuntimeError("No se encontraron fuentes accesibles.")
+    notify("INVESTIGAR · "+str(len(sources))+" artículos con extractos")
+    evidence="\n\n".join(f"[{s['id']}] {s['title']}\n{s['text'][:1500]}" for s in sources)
+    reply=ask("Extrae un hallazgo por fuente sobre "+topic+". Devuelve exclusivamente una lista JSON de objetos con source (número de referencia), claim (afirmación breve) y quote (cita literal de 4 a 20 palabras). No inventes citas.",evidence)
+    check()
+    notify("VERIFICAR · comprobar citas contra los extractos guardados")
+    findings=verified_findings(parse_findings(reply),[{**s,"text":s["text"][:1500]} for s in sources])
+    notify("REDACTAR · "+str(len(findings))+" citas literales comprobadas")
+    return evidence_report(topic,sources,findings)

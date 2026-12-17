@@ -18,7 +18,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -1227,7 +1227,8 @@ def main():
                 if cancelled.is_set():
                     store.finish_job(ident,retry=True)
                     return
-                result=chat.ask("Escribe un informe en español sobre "+topic+" usando solo estas referencias. Distingue hechos y limitaciones, no inventes citas.",context=sources,cancelled=cancelled.is_set)
+                isolated=create_local_chat(selected["provider"],selected["model"])
+                result=isolated.ask("Escribe un informe en español sobre "+topic+" usando solo estas referencias. Distingue hechos y limitaciones, no inventes citas.",context=sources,cancelled=cancelled.is_set)
                 if cancelled.is_set():
                     store.finish_job(ident,retry=True)
                     return
@@ -1273,6 +1274,27 @@ def main():
             if result and store and not cancelled.is_set():
                 ident=store.save_report(query,result+"\n\nFuentes:\n"+sources)
                 hud.write_log("SYS: Informe guardado · "+ident)
+        extra(work)
+
+    def verified_research():
+        if not allow("web","Consultar extractos públicos de Wikipedia para verificar citas."):
+            return
+        topic,ok=QInputDialog.getText(window,"Investigación verificada","Tema público (solo se envía este texto):")
+        if not ok or not topic.strip(): return
+        def work():
+            isolated=create_local_chat(selected["provider"],selected["model"])
+            def ask(prompt,evidence):
+                return isolated.ask(prompt,context=evidence,
+                    cancelled=lambda:cancelled.is_set() or stopping.is_set())
+            def notify(message):
+                hud.write_log("SYS: "+message)
+                signals.report.emit("Investigación por fases",message)
+            result=staged_research(topic,ask,notify,
+                cancelled=lambda:cancelled.is_set() or stopping.is_set())
+            if store and not cancelled.is_set():
+                ident=store.save_report(topic,result)
+                hud.write_log("SYS: Informe guardado · "+ident)
+            signals.report.emit("Informe con citas comprobadas",result)
         extra(work)
 
     def stop_mobile():
@@ -1469,7 +1491,7 @@ def main():
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
         ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app), ("Control de ventanas abiertas",window_control),
-        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Probar motor local",engine_test), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]:
+        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Probar motor local",engine_test), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Investigación por fases y citas",verified_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)

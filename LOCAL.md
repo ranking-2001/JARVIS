@@ -43,6 +43,7 @@ Inspirada en los contratos de `providers/base.py`, `providers/engine_pipeline.py
 - Filtrado de bloques de razonamiento, historial limitado por tamaño y voz por frases en paralelo con la generación. La interrupción hablada sigue siendo experimental por turnos; desactiva la voz progresiva al usarla.
 - Arc Core con indicadores CPU/RAM, anillos y lectura real de amplitud del micrófono/Piper; avatar con parpadeo, cejas y estimación de formas bucales a partir de letras y tiempo de audio. No es alineación fonética precisa.
 - Control de ventanas visibles de Windows (foco, minimizar, maximizar, restaurar) con selección y confirmación, identidad verificada y comprobación del resultado; no ejecuta órdenes arbitrarias.
+- Investigación por fases con extractos acotados de Wikipedia, verificación literal de citas en código y referencias; la interpretación semántica no queda certificada. La cola usa una conversación aislada, sin recuerdos privados.
 - Recordatorios semanales con días y hora local. Se entregan mientras el HUD está en ejecución; no se instala un servicio nuevo.
 
 ## Validación

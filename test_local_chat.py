@@ -407,5 +407,30 @@ class ArcAndProviderStreamTests(unittest.TestCase):
         from core.local_chat import visible_answer
         self.assertEqual(visible_answer("Respuesta <think>texto privado",True),"Respuesta ")
 
+class EvidenceResearchTests(unittest.TestCase):
+    def test_literal_citation_and_unknown_source(self):
+        from core.local_chat import verified_findings
+        sources=[{"id":1,"text":"El texto de la fuente es verificable."}]
+        raw=[{"source":1,"claim":"Una afirmación","quote":"El texto de la fuente"},
+             {"source":1,"claim":"Inventada","quote":"No existe ninguna cita"},
+             {"source":2,"claim":"Inventada","quote":"El texto de la fuente"}]
+        self.assertEqual(len(verified_findings(raw,sources)),1)
+    def test_staged_pipeline(self):
+        from core.local_chat import staged_research
+        import json
+        states=[]
+        sources=[{"id":1,"title":"Ejemplo","url":"https://es.wikipedia.org/wiki/Ejemplo","text":"Una fuente de prueba contiene información."}]
+        def ask(prompt,evidence):
+            self.assertIn("Una fuente",evidence)
+            return json.dumps([{"source":1,"claim":"Hallazgo","quote":"Una fuente de prueba"}])
+        result=staged_research("Ejemplo",ask,states.append,source_fetch=lambda _:sources)
+        self.assertIn("Cita comprobada",result)
+        self.assertIn("Hallazgo",result)
+        self.assertEqual(len(states),4)
+    def test_cancel_before_network(self):
+        from core.local_chat import staged_research
+        with self.assertRaises(RuntimeError):
+            staged_research("Tema",lambda *a:None,cancelled=lambda:True,source_fetch=lambda _:self.fail("network"))
+
 if __name__ == "__main__":
     unittest.main()
