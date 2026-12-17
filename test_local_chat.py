@@ -192,5 +192,38 @@ class ExtensionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_extension({"name":"test","instruction":"hi","command":"anything"})
 
+class AudioAndPreferenceTests(unittest.TestCase):
+    def test_preferences_do_not_save_permissions(self):
+        from core.local_chat import save_preferences,load_preferences
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"preferences.json"
+            save_preferences({"model":"qwen:2b","voice":False,"camera":True,"wake":True},p)
+            values=load_preferences(p)
+            self.assertEqual(values["model"],"qwen:2b")
+            self.assertFalse(values["voice"])
+            self.assertNotIn("camera",values)
+            self.assertNotIn("wake",values)
+    def test_cloud_preference_rejected(self):
+        from core.local_chat import normalize_preferences
+        self.assertEqual(normalize_preferences({"model":"remote:cloud"})["model"],"")
+    def test_wake_requires_consecutive(self):
+        from core.local_chat import WakeScore
+        detector=WakeScore()
+        self.assertFalse(detector.feed({"other":.99}))
+        self.assertFalse(detector.feed({"hey_jarvis":.8}))
+        self.assertFalse(detector.feed({"hey_jarvis":.1}))
+        self.assertFalse(detector.feed({"hey_jarvis":.8}))
+        self.assertTrue(detector.feed({"hey_jarvis":.9}))
+    def test_sentence_chunks(self):
+        from core.local_chat import sentence_chunks
+        text="Hola. "+("palabra "*100).strip()
+        result=list(sentence_chunks(text,60))
+        self.assertTrue(all(len(x)<=60 for x in result))
+        self.assertEqual(" ".join(result),text)
+    def test_intents_are_exact(self):
+        from core.local_chat import local_intent
+        self.assertEqual(local_intent("¿Qué hora es?"),"time")
+        self.assertIsNone(local_intent("qué hora es y abre algo"))
+
 if __name__ == "__main__":
     unittest.main()

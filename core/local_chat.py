@@ -598,3 +598,92 @@ def read_extension(path):
     if path.suffix.lower()!=".json" or path.stat().st_size>10000:
         raise ValueError("Selecciona una extensión JSON de hasta 10 KB.")
     return validate_extension(json.loads(path.read_text(encoding="utf-8-sig")))
+
+
+# Preferences contain no secrets, microphone permissions or private notes.
+PREF_DEFAULTS={"model":"","voice":True,"neural":False,"avatar":False,"light":False,"input_name":"","output_name":"","language":"es","auto_model":False}
+def normalize_preferences(data):
+    data=data if isinstance(data,dict) else {}
+    result=dict(PREF_DEFAULTS)
+    for k,v in PREF_DEFAULTS.items():
+        value=data.get(k,v)
+        if isinstance(v,bool):
+            if type(value) is bool: result[k]=value
+        elif isinstance(value,str):
+            result[k]=value[:250]
+    if result["model"].endswith("-cloud") or ":cloud" in result["model"]:
+        result["model"]=""
+    if result["language"] not in ("es","en","auto"):
+        result["language"]="es"
+    return result
+
+def load_preferences(path=None):
+    path=Path(path) if path else local_data_dir()/"preferences.json"
+    try:
+        if path.stat().st_size>16000:
+            return dict(PREF_DEFAULTS)
+        return normalize_preferences(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError,ValueError):
+        return dict(PREF_DEFAULTS)
+
+def save_preferences(data,path=None):
+    import tempfile
+    path=Path(path) if path else local_data_dir()/"preferences.json"
+    path.parent.mkdir(parents=True,exist_ok=True)
+    fd,name=tempfile.mkstemp(prefix=".prefs-",dir=path.parent)
+    try:
+        with os.fdopen(fd,"w",encoding="utf-8") as file:
+            json.dump(normalize_preferences(data),file,ensure_ascii=False)
+        os.replace(name,path)
+    finally:
+        if os.path.exists(name): os.unlink(name)
+
+class WakeScore:
+    """Require consecutive positive wake frames to reduce accidental activation."""
+    def __init__(self,threshold=.55,frames=2):
+        self.threshold=threshold
+        self.frames=frames
+        self.count=0
+    def feed(self,scores):
+        score=max((float(v) for k,v in scores.items() if "jarvis" in k.lower()),default=0.)
+        self.count=self.count+1 if score>=self.threshold else 0
+        if self.count>=self.frames:
+            self.count=0
+            return True
+        return False
+
+def wake_model_ready():
+    try:
+        import importlib.util
+        spec=importlib.util.find_spec("openwakeword")
+        if not spec or not spec.origin:
+            return False
+        path=Path(spec.origin).parent/"resources"/"models"
+        return all(any(path.glob(pattern)) for pattern in ("hey_jarvis*.onnx","melspectrogram*.onnx","embedding_model*.onnx"))
+    except (ImportError,ValueError,OSError):
+        return False
+
+def sentence_chunks(text,limit=250):
+    """Bound neural synthesis work and retain Spanish punctuation."""
+    text=" ".join(text.split())
+    while text:
+        if len(text)<=limit:
+            yield text
+            break
+        matches=list(re.finditer(r"[.!?;:]\s",text[:limit+1]))
+        end=matches[-1].end() if matches else text.rfind(" ",0,limit+1)
+        if end<=0: end=limit
+        yield text[:end].strip()
+        text=text[end:].lstrip()
+
+def local_intent(text):
+    """Narrow, deterministic intents for safe read-only facts; no command parsing."""
+    normalized=" ".join(unicodedata.normalize("NFKD",text.lower()).encode("ascii","ignore").decode().split())
+    normalized=normalized.strip(" ?!.¿¡")
+    if normalized in ("que hora es","dime la hora","hora actual"):
+        return "time"
+    if normalized in ("que dia es hoy","que fecha es hoy","dime la fecha"):
+        return "date"
+    if normalized in ("estado del ordenador","estado del pc","cuanta ram libre tengo"):
+        return "metrics"
+    return None
