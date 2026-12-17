@@ -262,5 +262,20 @@ class MobileTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_lan_address(value)
 
+class BargeTests(unittest.TestCase):
+    def test_sustained_speech_interrupt(self):
+        from core.local_chat import BargeDetector
+        d=BargeDetector(calibration_frames=4,required_frames=3)
+        for _ in range(4): self.assertFalse(d.feed(.008))
+        self.assertFalse(d.feed(.07))
+        self.assertFalse(d.feed(.01))
+        self.assertFalse(d.feed(.08))
+        self.assertFalse(d.feed(.08))
+        self.assertTrue(d.feed(.08))
+    def test_background_noise_not_triggered(self):
+        from core.local_chat import BargeDetector
+        d=BargeDetector(calibration_frames=4)
+        for _ in range(20): self.assertFalse(d.feed(.025))
+
 if __name__ == "__main__":
     unittest.main()

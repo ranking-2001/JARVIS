@@ -867,12 +867,51 @@ def start_mobile_server(address,cert,key,pairing,port=8765):
     class Server(ThreadingHTTPServer):
         daemon_threads=True
         allow_reuse_address=False
+        slots=threading.BoundedSemaphore(6)
+        def process_request(self,request,client_address):
+            if not self.slots.acquire(blocking=False):
+                self.shutdown_request(request)
+                return
+            try:
+                super().process_request(request,client_address)
+            except Exception:
+                self.slots.release()
+                self.shutdown_request(request)
+                raise
+        def process_request_thread(self,request,client_address):
+            try:
+                request.settimeout(4)
+                secured=context.wrap_socket(request,server_side=True)
+                super().process_request_thread(secured,client_address)
+            except (OSError,ssl.SSLError):
+                self.shutdown_request(request)
+            finally:
+                self.slots.release()
     server=Server((address,port),Handler)
     try:
-        server.socket=context.wrap_socket(server.socket,server_side=True)
         thread=threading.Thread(target=server.serve_forever,daemon=True,name="JarvisMobileTLS")
         thread.start()
         return server,thread
     except Exception:
         server.server_close()
         raise
+
+
+class BargeDetector:
+    """Headphone-only voice interruption heuristic. No audio is retained."""
+    def __init__(self,calibration_frames=8,required_frames=4,floor=.035):
+        self.calibration_frames=calibration_frames
+        self.required_frames=required_frames
+        self.floor=floor
+        self.baseline=[]
+        self.hits=0
+    def feed(self,rms):
+        if not math.isfinite(rms):
+            return False
+        if len(self.baseline)<self.calibration_frames:
+            self.baseline.append(max(0.,rms))
+            return False
+        sorted_levels=sorted(self.baseline)
+        threshold=max(self.floor,sorted_levels[len(sorted_levels)//2]*3.5)
+        self.hits=self.hits+1 if rms>=threshold else 0
+        return self.hits>=self.required_frames

@@ -17,7 +17,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -119,6 +119,8 @@ def main():
         hud.write_log("ERR: No se pudo preparar la memoria local: " + str(exc)[:180])
     piper = {"voice": None}
     game = {"on": prefs["light"]}
+    barge={"enabled":False}
+    barge_hit=threading.Event()
     permissions = PermissionSet()
     copies = CopyUndo()
     skill = {"name": "", "instruction": ""}
@@ -247,21 +249,54 @@ def main():
         # Neural voice uses the default Windows audio device.
         with sd.OutputStream(samplerate=sample_rate, channels=1, dtype="float32") as output:
             for i in range(0, len(samples), 1024):
-                if cancelled.is_set() or stopping.is_set():
+                if cancelled.is_set() or stopping.is_set() or barge_hit.is_set():
                     break
                 block=samples[i:i+1024]
                 signals.audio_level.emit(min(1.0,float(np.sqrt(np.mean(block*block)))*5))
                 output.write(block.reshape(-1,1))
         signals.audio_level.emit(0.0)
 
+    def monitor_barge(done):
+        try:
+            import sounddevice as sd
+            detector=BargeDetector()
+            with sd.InputStream(samplerate=16000,channels=1,dtype="float32",blocksize=640,device=selected["input"]) as stream:
+                while not done.is_set() and not cancelled.is_set() and not stopping.is_set() and not hud.muted:
+                    block,overflow=stream.read(640)
+                    if detector.feed(float(np.sqrt(np.mean(block*block)))):
+                        barge_hit.set()
+                        return
+        except Exception as exc:
+            if not stopping.is_set():
+                hud.write_log("SYS: Interrupción por voz no disponible: "+str(exc)[:120])
+
     def speak(text):
+        barge_hit.clear()
+        if not speech["enabled"] or cancelled.is_set() or stopping.is_set():
+            return
+        done=threading.Event()
+        monitor=None
+        if barge["enabled"] and continuous_on.is_set() and not hud.muted:
+            monitor=threading.Thread(target=monitor_barge,args=(done,),daemon=True)
+            monitor.start()
+        try:
+            speak_impl(text)
+        finally:
+            done.set()
+            if monitor:
+                monitor.join(2)
+            if barge_hit.is_set() and not cancelled.is_set():
+                hud.write_log("SYS: Voz interrumpida. Puedes repetir tu petición ahora.")
+            barge_hit.clear()
+
+    def speak_impl(text):
         # Windows SAPI is offline and uses installed system voices only.
         if not speech["enabled"] or cancelled.is_set() or stopping.is_set():
             return
         if speech["neural"] and not game["on"]:
             try:
                 for part in sentence_chunks(text):
-                    if cancelled.is_set() or stopping.is_set(): break
+                    if cancelled.is_set() or stopping.is_set() or barge_hit.is_set(): break
                     speak_piper(part)
                 return
             except Exception as exc:
@@ -293,7 +328,7 @@ def main():
                 hud.set_state("SPEAKING")
                 speaker.Speak(text, 1)
                 while not speaker.WaitUntilDone(100):
-                    if cancelled.is_set() or stopping.is_set():
+                    if cancelled.is_set() or stopping.is_set() or barge_hit.is_set():
                         speaker.Speak("", 3)
                         break
             finally:
@@ -1158,6 +1193,14 @@ def main():
             hud.write_log("SYS: Descarga del detector terminada. Reinicia JARVIS y prueba Esperar JARVIS.")
         extra(work)
 
+    def toggle_barge():
+        if barge["enabled"]:
+            barge["enabled"]=False
+            hud.write_log("SYS: Interrupción por voz desactivada.")
+        elif QMessageBox.question(window,"Interrupción por voz (experimental)","¿Activarla solo en esta sesión? Utiliza auriculares para evitar eco. El micrófono detectará sonido mientras JARVIS habla en conversación continua, sin guardar grabaciones. Si detecta voz, detendrá la respuesta y podrás repetir tu petición.")==QMessageBox.StandardButton.Yes:
+            barge["enabled"]=True
+            hud.write_log("SYS: Interrupción por voz activa con auriculares.")
+
     def preferences_panel():
         lang,ok=QInputDialog.getItem(window,"Idioma de reconocimiento","Idioma:",["es","en","auto"],["es","en","auto"].index(recognizer["language"]),False)
         if ok:
@@ -1192,7 +1235,7 @@ def main():
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
         ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app),
-        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Preparar voz Piper",prepare_piper)]:
+        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Interrupción hablada (auriculares)",toggle_barge), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)
