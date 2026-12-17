@@ -195,6 +195,7 @@ class LocalStore:
             db.execute("CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, created REAL NOT NULL, title BLOB NOT NULL, body BLOB NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS research_jobs (id TEXT PRIMARY KEY, created REAL NOT NULL, topic BLOB NOT NULL, sources BLOB, status TEXT NOT NULL, report_id TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS note_vectors (id TEXT NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL, PRIMARY KEY(id,model))")
+            db.execute("CREATE TABLE IF NOT EXISTS prompt_extensions (name TEXT PRIMARY KEY, instruction BLOB NOT NULL)")
     @staticmethod
     def _protect(text):
         import win32crypt
@@ -238,6 +239,21 @@ class LocalStore:
         words=terms(query)
         ranked=sorted(self.notes(),key=lambda item:len(words & terms(item[1])),reverse=True)
         return "\n".join(note for _,note in ranked if words & terms(note))[:limit]
+
+    def add_extension(self, name, instruction):
+        name,instruction=validate_extension({"name":name,"instruction":instruction})
+        if name in SKILLS or name=="Normal":
+            raise ValueError("Nombre reservado.")
+        with self.connect() as db:
+            db.execute("INSERT INTO prompt_extensions VALUES (?,?)",(name,self.protect(instruction)))
+
+    def extensions(self):
+        with self.connect() as db:
+            return {n:self.reveal(v) for n,v in db.execute("SELECT name,instruction FROM prompt_extensions ORDER BY name LIMIT 50")}
+
+    def remove_extension(self,name):
+        with self.connect() as db:
+            return db.execute("DELETE FROM prompt_extensions WHERE name=?",(name,)).rowcount>0
 
     def semantic_notes(self, query, model, embed=None, limit=1800):
         embed=embed or local_embeddings
@@ -565,3 +581,20 @@ def local_embeddings(model, texts):
     if len(vectors)!=len(texts) or any(not v or len(v)>4096 or any(not isinstance(x,(int,float)) or not math.isfinite(x) for x in v) for v in vectors):
         raise RuntimeError("El modelo no devolvió embeddings válidos.")
     return vectors
+
+
+def validate_extension(data):
+    """Declarative prompt presets only, with no executable hooks or privileges."""
+    if not isinstance(data,dict) or set(data)!={"name","instruction"}:
+        raise ValueError("La extensión debe contener solo name e instruction.")
+    name=data["name"]
+    instruction=data["instruction"]
+    if not isinstance(name,str) or not re.fullmatch(r"[\w -]{1,40}",name) or not isinstance(instruction,str) or not 1<=len(instruction.strip())<=1200:
+        raise ValueError("Nombre o instrucciones no válidos.")
+    return name.strip(),instruction.strip()
+
+def read_extension(path):
+    path=Path(path)
+    if path.suffix.lower()!=".json" or path.stat().st_size>10000:
+        raise ValueError("Selecciona una extensión JSON de hasta 10 KB.")
+    return validate_extension(json.loads(path.read_text(encoding="utf-8-sig")))

@@ -18,9 +18,18 @@ Desde el centro de control pulsa Buscar actualizaciones con el HUD cerrado. No r
 - Reactor 3D original inspirado en MARK 58; conserva HUD y bandeja de Shadelight.
 - Inicio opcional del centro de control con Windows, sin activar micrófono automáticamente.
 
+## Mejoras 8.1
+- Rutinas recurrentes por intervalo, edición/búsqueda de notas, informes cifrados y extracción de PDF (pypdf opcional) y Word DOCX.
+- Memoria vectorial opcional con un modelo de embeddings local ya instalado; caché cifrada y eliminación al editar notas.
+- Cola de investigación con autorización de red por sesión, checkpoints y recuperación al volver a abrir. No ejecuta acciones de escritorio.
+- Selector de modelos con estimación conservadora de RAM y modo ligero, avatar sintético opcional con movimiento bucal por amplitud de Piper (no sincronización fonética completa).
+- Permisos visibles por sesión; copias de archivos explícitas sin sobrescritura, comprobación SHA-256 y deshacer solo copias intactas; buscador en navegador predeterminado.
+- Modos especializados y extensiones declarativas JSON revisadas por el usuario. Formato: {"name":"Historia","instruction":"Explica los hechos en orden cronológico."}. No son plugins ejecutables.
+- Instancia única del HUD y pruebas CI de sintaxis/núcleo, con comprobación Windows offscreen añadida.
+
 ## Validación
-11 pruebas unitarias del cliente y almacenamiento pasaron en Python con respuestas y cifrado simulados, comprobando hashes Git b08c707357c721c055bc7d26f84888a58d5fea5c y 092ae304a236cda1ac1d1ecadfdf8d1c71809f90.
+21 pruebas unitarias y compilación de fuentes pasaron en GitHub Actions para el commit 9f1ea71eb5c683226fd9b7cd5a52ed38340721b0. Las pruebas utilizan respuestas y cifrado simulados. Las nuevas funciones tienen comprobaciones adicionales en CI.
 No se han probado DPAPI, Windows SAPI, Piper, Whisper, cámara, UI Qt ni Ollama real en el equipo del usuario. La edición sigue siendo una preview.
 
 ## Pendiente
-Pipeline completo de MARK 58, detector ligero de activación, dúplex y cancelación de eco avanzada, agentes persistentes con planificación, plugins auditados, control remoto móvil seguro, control de aplicaciones más amplio con confirmación y reversión, rutinas recurrentes, instalador EXE y verificación integral en Windows. El PC apagado no puede ejecutar inferencia local. No se requiere suscripción ni API de pago; puede haber consumo eléctrico, hardware y descargas.
+Pipeline completo de MARK 58, detector ligero de activación, dúplex y cancelación de eco avanzada, agentes multipropósito con planificación, plugins ejecutables auditados, control remoto móvil seguro, control de aplicaciones más amplio con confirmación y reversión, sincronización labial fonética y control en tiempo real de cámara, instalador EXE y verificación integral en Windows. El PC apagado no puede ejecutar inferencia local. No se requiere suscripción ni API de pago; puede haber consumo eléctrico, hardware y descargas.

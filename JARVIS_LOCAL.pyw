@@ -17,7 +17,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -113,7 +113,7 @@ def main():
     game = {"on": False}
     permissions = PermissionSet()
     copies = CopyUndo()
-    skill = {"name": ""}
+    skill = {"name": "", "instruction": ""}
     def gaming_mode(value):
         game["on"] = value
         window.hud._tmr.setInterval(100 if value else 33)
@@ -321,8 +321,8 @@ def main():
         if not text or cancelled.is_set() or stopping.is_set():
             return
         hud.set_state("THINKING")
-        if skill["name"] in SKILLS:
-            text = SKILLS[skill["name"]] + "\nPetición: " + text
+        if skill["instruction"]:
+            text = skill["instruction"] + "\nPetición: " + text
         if speech["memory"] and store:
             notes = store.relevant_notes(text)
             if speech["embedding"] and not game["on"]:
@@ -858,11 +858,41 @@ def main():
             extra(lambda: hud.write_log("SYS: Copia retirada · "+copies.undo(path)))
 
     def select_skill():
-        names=["Normal",*SKILLS]
+        presets={**SKILLS,**(store.extensions() if store else {})}
+        names=["Normal",*presets]
         choice,ok=QInputDialog.getItem(window,"Modo de JARVIS","Especialidad de conversación:",names,0,False)
         if ok:
-            skill["name"]=choice if choice in SKILLS else ""
+            skill["name"]=choice
+            skill["instruction"]=presets.get(choice,"")
             hud.write_log("SYS: Modo "+choice+" activo.")
+
+    def import_extension():
+        if not need_store():
+            return
+        path,_=QFileDialog.getOpenFileName(window,"Importar modo declarativo","","Extensiones JSON (*.json)")
+        if not path:
+            return
+        try:
+            name,instruction=read_extension(path)
+            if QMessageBox.question(window,"Revisar extensión","Nombre: "+name+"\n\n"+instruction+"\n\n¿Añadir este modo de conversación? No puede ejecutar acciones.")!=QMessageBox.StandardButton.Yes:
+                return
+            extra(lambda: (store.add_extension(name,instruction),hud.write_log("SYS: Extensión añadida: "+name)))
+        except Exception as exc:
+            QMessageBox.warning(window,"Extensión",str(exc))
+
+    def remove_extension():
+        if not need_store():
+            return
+        names=list(store.extensions())
+        if not names:
+            QMessageBox.information(window,"Extensiones","No hay extensiones personalizadas.")
+            return
+        name,ok=QInputDialog.getItem(window,"Eliminar extensión","Modo:",names,0,False)
+        if ok:
+            store.remove_extension(name)
+            if skill["name"]==name:
+                skill.update(name="",instruction="")
+            hud.write_log("SYS: Extensión eliminada.")
 
     def browser_search():
         if not allow("web","Abrir una búsqueda pública en tu navegador."):
@@ -974,7 +1004,7 @@ def main():
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
         ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app),
-        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Preparar voz Piper",prepare_piper)]:
+        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)

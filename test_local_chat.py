@@ -1,5 +1,5 @@
 import unittest
-from core.local_chat import LocalChat, VoiceGate, LocalStore, read_document, choose_local_model, select_excerpt, CopyUndo, PermissionSet
+from core.local_chat import LocalChat, VoiceGate, LocalStore, read_document, choose_local_model, select_excerpt, CopyUndo, PermissionSet, validate_extension
 import tempfile
 from pathlib import Path
 
@@ -180,6 +180,17 @@ class ResearchAndVectorTests(unittest.TestCase):
             self.assertEqual(store.semantic_notes("filosofia","local",embed),"filosofia")
             store.edit_note(ident,"arte")
             self.assertEqual(store.semantic_notes("filosofia","local",embed),"")
+
+class ExtensionTests(unittest.TestCase):
+    def test_declarative_extensions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store=LocalStore(Path(tmp)/"data.db",lambda s:s.encode(),lambda b:b.decode())
+            store.add_extension("Historia","Explica cronológicamente.")
+            self.assertEqual(store.extensions(),{"Historia":"Explica cronológicamente."})
+            self.assertTrue(store.remove_extension("Historia"))
+            self.assertEqual(store.extensions(),{})
+        with self.assertRaises(ValueError):
+            validate_extension({"name":"test","instruction":"hi","command":"anything"})
 
 if __name__ == "__main__":
     unittest.main()
