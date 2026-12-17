@@ -18,7 +18,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -28,6 +28,7 @@ class Signals(QObject):
     busy_ui = pyqtSignal()
     report = pyqtSignal(str, str)
     audio_level = pyqtSignal(float)
+    mouth_shape = pyqtSignal(object)
     action_confirm = pyqtSignal(object)
     standby = pyqtSignal()
 
@@ -49,6 +50,7 @@ def main():
     chat = create_local_chat(prefs['provider'],prefs['model'] or ('qwen3.5:2b' if prefs['provider']=='ollama' else ''))
     signals = Signals()
     signals.audio_level.connect(lambda value: setattr(window.hud,"audio_level",value))
+    signals.mouth_shape.connect(lambda value: setattr(window.hud,"mouth_shape",value))
     busy = threading.Lock()
     cancelled = threading.Event()
     stopping = threading.Event()
@@ -104,6 +106,11 @@ def main():
     avatar = QCheckBox("Avatar 3D")
     avatar.toggled.connect(lambda value: setattr(window.hud,"local_avatar",value))
     audio_toolbar.addWidget(avatar)
+    arc=QCheckBox("Arc Core")
+    arc.setChecked(prefs["arc_core"])
+    window.hud.arc_core=prefs["arc_core"]
+    arc.toggled.connect(lambda value: setattr(window.hud,"arc_core",value))
+    audio_toolbar.addWidget(arc)
     gaming = QCheckBox("Modo ligero")
     audio_toolbar.addWidget(gaming)
     memory_enabled = QCheckBox("Usar notas")
@@ -162,7 +169,7 @@ def main():
     gaming.setChecked(prefs["light"])
     def save_current_preferences():
         try:
-            save_preferences({"model":selected["model"],"voice":voice.isChecked(),"neural":neural.isChecked(),"avatar":avatar.isChecked(),"light":gaming.isChecked(),"input_name":input_device.currentText() if input_device.currentData() is not None else "","output_name":output_device.currentText() if output_device.currentData() is not None else "","language":recognizer["language"],"auto_model":prefs["auto_model"],"provider":selected["provider"],"stream_voice":stream_voice.isChecked()})
+            save_preferences({"model":selected["model"],"voice":voice.isChecked(),"neural":neural.isChecked(),"avatar":avatar.isChecked(),"light":gaming.isChecked(),"input_name":input_device.currentText() if input_device.currentData() is not None else "","output_name":output_device.currentText() if output_device.currentData() is not None else "","language":recognizer["language"],"auto_model":prefs["auto_model"],"provider":selected["provider"],"stream_voice":stream_voice.isChecked(),"arc_core":arc.isChecked()})
         except OSError as exc:
             hud.write_log("ERR: Preferencias: "+str(exc)[:100])
     def finish_ui():
@@ -286,8 +293,10 @@ def main():
                     break
                 block=samples[i:i+1024]
                 signals.audio_level.emit(min(1.0,float(np.sqrt(np.mean(block*block)))*5))
+                signals.mouth_shape.emit(estimated_mouth_shape(text,i/max(1,len(samples))))
                 output.write(block.reshape(-1,1))
         signals.audio_level.emit(0.0)
+        signals.mouth_shape.emit((1.0,1.0))
 
     def monitor_barge(done):
         try:
@@ -391,8 +400,10 @@ def main():
                 samples, overflow = stream.read(640)
                 samples = samples.reshape(-1).copy()
                 rms = float(np.sqrt(np.mean(samples * samples)))
+                signals.audio_level.emit(min(1.0,rms*5))
                 state = gate.feed(rms)
                 if state == "timeout":
+                    signals.audio_level.emit(0.0)
                     return ""
                 if state == "waiting":
                     lead.append(samples)
@@ -403,6 +414,7 @@ def main():
                     frames.append(samples)
                     if state == "end":
                         break
+        signals.audio_level.emit(0.0)
         if not frames or cancelled.is_set() or stopping.is_set() or hud.muted:
             return ""
         return recognizer["engine"].transcribe(np.concatenate(frames)).strip()
@@ -1381,6 +1393,20 @@ def main():
         h,m=map(int,clock.split(":"))
         extra(lambda: hud.write_log("SYS: Rutina semanal guardada · "+store.schedule_weekly(text,mapping[days],h,m)))
 
+    def engine_test():
+        def work():
+            kind=selected["provider"]
+            names=provider_models(kind)
+            if selected["model"] not in names:
+                raise RuntimeError("Selecciona un modelo que aparezca en la lista del proveedor.")
+            probe=create_local_chat(kind,selected["model"])
+            start=time.monotonic()
+            result=probe.ask("Responde únicamente: Sistema operativo.")
+            elapsed=time.monotonic()-start
+            signals.report.emit("Prueba del motor",f"{LOCAL_PROVIDERS[kind][0]} · {selected['model']}\nTiempo de respuesta: {elapsed:.2f} s\nRespuesta: {result}")
+            hud.write_log("SYS: El motor local respondió. "+str(round(elapsed,2))+" s.")
+        extra(work)
+
     def prepare_wake():
         if QMessageBox.question(window,"Activación ligera","¿Preparar OpenWakeWord y el modelo local Hey JARVIS? No se activa el micrófono durante la instalación.")!=QMessageBox.StandardButton.Yes:
             return
@@ -1443,7 +1469,7 @@ def main():
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
         ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app), ("Control de ventanas abiertas",window_control),
-        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]:
+        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Probar motor local",engine_test), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)

@@ -387,5 +387,25 @@ class WindowRoutineTests(unittest.TestCase):
             self.assertTrue(store.cancel(ident))
             self.assertEqual(store.reminders(),[])
 
+class ArcAndProviderStreamTests(unittest.TestCase):
+    def test_articulation(self):
+        from core.local_chat import estimated_mouth_shape
+        self.assertLess(estimated_mouth_shape("m",0)[1],estimated_mouth_shape("a",0)[1])
+        self.assertLess(estimated_mouth_shape("o",0)[0],estimated_mouth_shape("i",0)[0])
+    def test_compatible_stream_filters_reasoning(self):
+        import io,json
+        from unittest.mock import patch
+        from core.local_chat import create_local_chat
+        chunks=["<thi","nk>hidden</think>","Hola. ","Señor."]
+        data=b"".join(("data: "+json.dumps({"choices":[{"delta":{"content":p}}]})+"\n\n").encode() for p in chunks)+b"data: [DONE]\n\n"
+        with patch("core.local_chat._local_open",return_value=io.BytesIO(data)):
+            chat=create_local_chat("lmstudio","test")
+            out=[]
+            self.assertEqual(chat.ask("Hola",on_chunk=out.append),"Hola. Señor.")
+            self.assertNotIn("hidden",str(out))
+    def test_no_hidden_unfinished_reasoning(self):
+        from core.local_chat import visible_answer
+        self.assertEqual(visible_answer("Respuesta <think>texto privado",True),"Respuesta ")
+
 if __name__ == "__main__":
     unittest.main()

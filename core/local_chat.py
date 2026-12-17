@@ -629,7 +629,7 @@ def read_extension(path):
 
 
 # Preferences contain no secrets, microphone permissions or private notes.
-PREF_DEFAULTS={"model":"","voice":True,"neural":False,"avatar":False,"light":False,"input_name":"","output_name":"","language":"es","auto_model":False,"provider":"ollama","stream_voice":True}
+PREF_DEFAULTS={"model":"","voice":True,"neural":False,"avatar":False,"light":False,"input_name":"","output_name":"","language":"es","auto_model":False,"provider":"ollama","stream_voice":True,"arc_core":True}
 def normalize_preferences(data):
     data=data if isinstance(data,dict) else {}
     result=dict(PREF_DEFAULTS)
@@ -1220,3 +1220,17 @@ def next_weekly_due(now, weekdays, hour, minute):
             target=dt.datetime.combine(date,dt.time(hour,minute)).timestamp()
             if target>now: return target
     raise RuntimeError("No se pudo calcular el siguiente aviso.")
+
+
+def estimated_mouth_shape(text,position):
+    """Approximate grapheme articulation; no claim of phonetic alignment."""
+    letters=[x for x in unicodedata.normalize("NFKD",text.lower()) if x.isalpha()]
+    if not letters:
+        return (1.,.6)
+    idx=min(len(letters)-1,max(0,int(position*len(letters))))
+    ch=letters[idx]
+    if ch in "bmp": return (.85,.12)
+    if ch in "ou": return (.62,.85)
+    if ch in "ei": return (1.28,.6)
+    if ch=="a": return (1.05,1.2)
+    return (.92,.72)

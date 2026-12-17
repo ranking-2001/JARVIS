@@ -1,4 +1,4 @@
-# JARVIS 8.2 — edición local de Shadelight (preview)
+# JARVIS 8.3 — edición local de Shadelight (preview)
 
 Adaptación personal no comercial de Shadelight JARVIS MARK IX, derivado de FatihMakes. Se mantienen los créditos y las condiciones CC BY-NC 4.0 de LICENSE y NOTICE.md. La rama main original no se modifica.
 
@@ -36,6 +36,14 @@ Desde el centro de control pulsa Buscar actualizaciones con el HUD cerrado. No r
 - Compañero móvil HTTPS experimental, sesión de 15 minutos, clave aleatoria y aprobación en el PC por mensaje. No permite cámara, archivos, acciones ni memoria del PC. Necesita certificado confiable que coincida con la interfaz privada seleccionada; no abre puertos del router ni modifica el firewall. No funciona con el PC apagado.
 - Centro de control con acceso directo opcional y comprobación de CI pública antes de aplicar nuevas versiones; el actualizador anterior no tenía esta condición.
 - Corrección de cierre de hilos Qt; pruebas de arranque Windows sin pantalla física.
+
+## Integración MARK 58 (8.3)
+Inspirada en los contratos de `providers/base.py`, `providers/engine_pipeline.py`, `actions/window_control.py`, `core/routines/engine.py`, `core/viseme.py` y `gui/reactor.py` de [FatihMakes MARK LVIII](https://github.com/FatihMakes/Mark-LVIII/tree/87ae1c6c50acbbee19020fe646b0f04512a70635), CC BY-NC 4.0. Son implementaciones adaptadas al HUD existente, no una copia literal ni una integración completa de MARK 58.
+- Proveedores locales: Ollama y APIs compatibles de LM Studio (1234), llama.cpp (8080) y vLLM (8000); servidor previamente instalado y escuchando en loopback. La visión y embeddings siguen ligados a Ollama. Prueba de motor separada.
+- Filtrado de bloques de razonamiento, historial limitado por tamaño y voz por frases en paralelo con la generación. La interrupción hablada sigue siendo experimental por turnos; desactiva la voz progresiva al usarla.
+- Arc Core con indicadores CPU/RAM, anillos y lectura real de amplitud del micrófono/Piper; avatar con parpadeo, cejas y estimación de formas bucales a partir de letras y tiempo de audio. No es alineación fonética precisa.
+- Control de ventanas visibles de Windows (foco, minimizar, maximizar, restaurar) con selección y confirmación, identidad verificada y comprobación del resultado; no ejecuta órdenes arbitrarias.
+- Recordatorios semanales con días y hora local. Se entregan mientras el HUD está en ejecución; no se instala un servicio nuevo.
 
 ## Validación
 Las comprobaciones de GitHub Actions cubren sintaxis, lógica del núcleo, arranque y cierre del HUD offscreen y DPAPI en Windows. Las pruebas de modelo usan respuestas simuladas. El historial de resultados está en la pestaña Actions del repositorio. La edición sigue siendo una preview: no se han probado SAPI, Piper, Whisper, cámara, Ollama real ni hardware del usuario.

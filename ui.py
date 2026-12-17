@@ -437,7 +437,9 @@ class HudCanvas(QWidget):
         self._particles: list[list[float]] = []
         self._face_px: QPixmap | None = None
         self.local_avatar = False
+        self.arc_core = True
         self.audio_level = 0.0
+        self.mouth_shape = (1.0,1.0)
         self._load_face(face_path)
 
         self._tmr = QTimer(self)
@@ -603,9 +605,45 @@ class HudCanvas(QWidget):
             p.drawLine(QPointF(bx, by), QPointF(bx, by + dy * bl))
 
         # Optional synthetic avatar, independent of camera or facial identification.
-        if self.local_avatar:
+        if self.arc_core and not self.local_avatar:
+            stats=_metrics.snapshot()
+            r=fw*.30
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for radius,width,alpha in ((r*1.16,1,80),(r*.98,2,170),(r*.74,1,120),(r*.48,2,210)):
+                p.setPen(QPen(qcol(C.PRI,alpha),width))
+                p.drawEllipse(QRectF(cx-radius,cy-radius,2*radius,2*radius))
+            for n in range(60):
+                angle=math.radians(n*6+self._rings[0]*.15)
+                a=r*(1.20 if n%5==0 else 1.16)
+                b=r*1.27
+                p.setPen(QPen(qcol(C.PRI,180 if n%5==0 else 65),1))
+                p.drawLine(QPointF(cx+a*math.cos(angle),cy+a*math.sin(angle)),
+                           QPointF(cx+b*math.cos(angle),cy+b*math.sin(angle)))
+            for key,angle,color in (("cpu",20,C.PRI),("mem",200,C.ACC)):
+                value=max(0,min(100,float(stats.get(key,0))))
+                ring=QRectF(cx-r,cy-r,2*r,2*r)
+                p.setPen(QPen(qcol(color,45),8))
+                p.drawArc(ring,int(angle*16),int(135*16))
+                p.setPen(QPen(qcol(color,230),8))
+                p.drawArc(ring,int(angle*16),int(135*16*value/100))
+            for i in range(3):
+                rr=r*(.80+i*.075)
+                p.setPen(QPen(qcol(C.PRI,155-i*25),2))
+                rect=QRectF(cx-rr,cy-rr,2*rr,2*rr)
+                for angle in range(0,360,90):
+                    p.drawArc(rect,int((angle+self._rings[i])*16),int(22*16))
+            sweep=math.radians(self._scan)
+            p.setPen(QPen(qcol(C.PRI,120),1))
+            p.drawLine(QPointF(cx,cy),QPointF(cx+r*.73*math.cos(sweep),cy+r*.73*math.sin(sweep)))
+            p.setPen(QPen(qcol(C.PRI,230),1))
+            p.setFont(QFont("Courier New",max(9,int(fw*.027)),QFont.Weight.Bold))
+            p.drawText(QRectF(cx-r,cy-24,2*r,22),Qt.AlignmentFlag.AlignCenter,"ARC CORE")
+            p.setFont(QFont("Courier New",max(8,int(fw*.019))))
+            p.drawText(QRectF(cx-r,cy+3,2*r,22),Qt.AlignmentFlag.AlignCenter,
+                       f"CPU {stats.get('cpu',0):.0f}%   RAM {stats.get('mem',0):.0f}%")
+        elif self.local_avatar:
             r=fw*.25
-            turn=.28*math.sin(self._tick*.022)
+            turn=.18*math.sin(self._tick*.022)+(.25 if self.state=="THINKING" else 0)
             def projected(x,y,z):
                 xx=x*math.cos(turn)+z*math.sin(turn)
                 zz=-x*math.sin(turn)+z*math.cos(turn)
@@ -626,15 +664,21 @@ class HudCanvas(QWidget):
                 contour([head(lat,-math.pi+i*math.tau/36) for i in range(37)],qcol(C.PRI,80))
             for lon in (-2.4,-1.8,-1.2,-.6,0,.6,1.2,1.8,2.4,3.14):
                 contour([head(-1.48+i*2.96/24,lon) for i in range(25)],qcol(C.PRI,100))
+            blink=self._tick%143 in (0,1,2,3) or self.state=="SLEEPING"
             for sign in (-1,1):
-                contour([(sign*.15,-.25,.62),(sign*.31,-.29,.57),(sign*.50,-.24,.46),
-                         (sign*.32,-.17,.57),(sign*.15,-.25,.62)],qcol(C.ACC,230),2)
+                gap=.012 if blink else .065
+                contour([(sign*.15,-.25,.62),(sign*.31,-.25-gap,.57),(sign*.50,-.24,.46),
+                         (sign*.32,-.25+gap,.57),(sign*.15,-.25,.62)],qcol(C.ACC,230),2)
+                brow=.07 if self.speaking else .035
+                contour([(sign*.17,-.37-brow,.61),(sign*.32,-.39-brow,.55),(sign*.48,-.34,.46)],qcol(C.PRI,170))
             contour([(0,-.18,.68),(-.10,.13,.77),(.09,.15,.77),(0,-.18,.68)],qcol(C.PRI,150))
             mouth=.035+(.17*min(1.0,max(0.0,self.audio_level)) if self.speaking else 0)
             if self.speaking and self.audio_level==0:
                 mouth=.04+.05*abs(math.sin(self._tick*.6))
-            contour([(-.24,.40,.56),(-.10,.40-mouth,.63),(.10,.40-mouth,.63),
-                     (.24,.40,.56),(.10,.40+mouth,.63),(-.10,.40+mouth,.63)],
+            width,opening=self.mouth_shape if self.speaking else (1.0,1.0)
+            mouth*=opening
+            contour([(-.24*width,.40,.56),(-.10*width,.40-mouth,.63),(.10*width,.40-mouth,.63),
+                     (.24*width,.40,.56),(.10*width,.40+mouth,.63),(-.10*width,.40+mouth,.63)],
                     qcol(C.ACC,220),2,True)
         elif self._face_px:
             fsz    = int(fw * 0.62 * self._scale)
@@ -725,9 +769,10 @@ class HudCanvas(QWidget):
         for i in range(N):
             if self.muted:
                 hgt, cl = 2, qcol(C.MUTED_C)
-            elif self.speaking:
-                hgt = random.randint(3, 20)
-                cl  = qcol(C.PRI) if hgt > 12 else qcol(C.PRI_DIM)
+            elif self.speaking or self.state=="LISTENING":
+                level=max(0,min(1,self.audio_level))
+                hgt=int(2+18*level*(.35+.65*abs(math.sin(i*.72+self._tick*.2))))
+                cl=qcol(C.ACC if self.speaking else C.GREEN,190)
             else:
                 hgt = int(3 + 2 * math.sin(self._tick * 0.09 + i * 0.6))
                 cl  = qcol(C.BORDER_B)
