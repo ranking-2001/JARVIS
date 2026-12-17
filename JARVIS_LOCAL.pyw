@@ -17,7 +17,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -27,6 +27,7 @@ class Signals(QObject):
     busy_ui = pyqtSignal()
     report = pyqtSignal(str, str)
     audio_level = pyqtSignal(float)
+    action_confirm = pyqtSignal(object)
 
 def main():
     os.chdir(Path(__file__).resolve().parent)
@@ -436,6 +437,73 @@ def main():
             return answer
         return None
 
+    def confirm_direct_action(request):
+        if request["expired"] or stopping.is_set():
+            request["done"].set()
+            return
+        try:
+            dialog=QMessageBox(window)
+            dialog.setWindowTitle("Confirmación de orden directa")
+            from PyQt6.QtCore import Qt
+            dialog.setTextFormat(Qt.TextFormat.PlainText)
+            dialog.setText(action_description(request["action"]))
+            dialog.setInformativeText("¿Autorizar esta operación una sola vez?")
+            dialog.setStandardButtons(QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)
+            dialog.setDefaultButton(QMessageBox.StandardButton.No)
+            approved=dialog.exec()==QMessageBox.StandardButton.Yes
+            if not request["expired"] and not stopping.is_set():
+                request["approved"]=approved
+        except Exception:
+            request["approved"]=False
+        finally:
+            request["done"].set()
+    signals.action_confirm.connect(confirm_direct_action)
+
+    def direct_user_turn(text):
+        action=parse_user_action(text)
+        if action is None:
+            return answer_turn(text)
+        request={"action":action,"approved":False,"expired":False,"done":threading.Event()}
+        signals.action_confirm.emit(request)
+        deadline=time.monotonic()+60
+        while not request["done"].wait(.1):
+            if cancelled.is_set() or stopping.is_set() or time.monotonic()>=deadline:
+                request["expired"]=True
+                return None
+        if not request["approved"] or cancelled.is_set() or stopping.is_set():
+            hud.write_log("SYS: Acción no autorizada.")
+            return None
+        kind=action["kind"]
+        if kind=="note":
+            if not store:
+                raise RuntimeError("Memoria protegida no disponible.")
+            ident=store.remember(action["text"])
+            message="Nota privada guardada. Identificador "+ident
+        elif kind=="reminder":
+            if not store:
+                raise RuntimeError("Recordatorios no disponibles.")
+            ident=store.schedule(action["text"],action["minutes"])
+            message=f"Recordatorio creado para dentro de {action['minutes']} minutos. Identificador {ident}."
+        elif kind=="app":
+            files={"Calculadora":"calc.exe","Bloc de notas":"notepad.exe","Explorador":"explorer.exe"}
+            root=Path(os.environ.get("SystemRoot",r"C:\Windows"))
+            exe=(root/"explorer.exe") if action["name"]=="Explorador" else (root/"System32"/files[action["name"]])
+            if not exe.is_file():
+                raise RuntimeError("La aplicación de Windows no está disponible.")
+            subprocess.Popen([str(exe)],shell=False)
+            message="Solicitud de apertura enviada para "+action["name"]+". No se ha comprobado la ventana."
+        elif kind=="news":
+            sources=news_headlines(action["query"])
+            if not sources:
+                raise RuntimeError("No se encontraron titulares accesibles.")
+            return answer_turn("Resume los titulares de "+action["query"]+". Indica medios y fechas; no afirmes haber leído los artículos.",sources)
+        else:
+            raise RuntimeError("Orden no disponible.")
+        hud.write_log("SYS: "+message)
+        hud.show_content("Acción autorizada",message)
+        speak(message)
+        return message
+
     def run(text=None, record=False, loop=False, wait_wake=False):
         if not busy.acquire(blocking=False):
             hud.write_log("SYS: Hay una solicitud en curso.")
@@ -478,13 +546,13 @@ def main():
                         if re.fullmatch(r"(?:adiós|adios|hasta luego|hasta mañana)(?: jarvis)?[.! ]*",phrase.strip(),flags=re.IGNORECASE):
                             speak("Hasta luego, señor.")
                             break
-                        answer_turn(phrase)
+                        direct_user_turn(phrase)
                     elif hud.muted:
                         break
                     if not loop or not continuous_on.is_set():
                         break
             else:
-                answer_turn(text)
+                direct_user_turn(text)
         except Exception as exc:
             if not cancelled.is_set():
                 hud.write_log("ERR: " + str(exc)[:300])

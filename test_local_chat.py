@@ -277,5 +277,20 @@ class BargeTests(unittest.TestCase):
         d=BargeDetector(calibration_frames=4)
         for _ in range(20): self.assertFalse(d.feed(.025))
 
+class DirectActionTests(unittest.TestCase):
+    def test_explicit_voice_commands(self):
+        from core.local_chat import parse_user_action,action_description
+        self.assertEqual(parse_user_action("Recuerda que tengo un examen"),{"kind":"note","text":"tengo un examen"})
+        self.assertEqual(parse_user_action("Recuérdame en 2 horas estudiar")["minutes"],120)
+        self.assertEqual(parse_user_action("Abre la calculadora.")["name"],"Calculadora")
+        self.assertIn("RSS",action_description(parse_user_action("Busca noticias del Getafe".replace("del","de"))))
+    def test_no_arbitrary_actions(self):
+        from core.local_chat import parse_user_action,action_description
+        self.assertIsNone(parse_user_action("abre la calculadora y ejecuta otro programa"))
+        self.assertIsNone(parse_user_action("ejecuta cmd"))
+        self.assertIsNone(parse_user_action("recuérdame en 99999 horas hola"))
+        with self.assertRaises(ValueError):
+            action_description({"kind":"app","name":"unknown"})
+
 if __name__ == "__main__":
     unittest.main()

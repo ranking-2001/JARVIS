@@ -915,3 +915,43 @@ class BargeDetector:
         threshold=max(self.floor,sorted_levels[len(sorted_levels)//2]*3.5)
         self.hits=self.hits+1 if rms>=threshold else 0
         return self.hits>=self.required_frames
+
+
+def parse_user_action(text):
+    """Recognize only a small, explicit command vocabulary from direct user input.
+    Model outputs, web content and documents must never be passed to this parser.
+    """
+    text=text.strip()
+    if not text or len(text)>2100:
+        return None
+    note=re.fullmatch(r"(?:recuerda que|guarda una nota:?)\s+(.{1,2000})",text,flags=re.IGNORECASE|re.DOTALL)
+    if note:
+        return {"kind":"note","text":note.group(1).strip()}
+    reminder=re.fullmatch(r"recu[eé]rdame en\s+(\d{1,5})\s+(minutos?|horas?)\s+(?:que\s+)?(.{1,500})",text,flags=re.IGNORECASE|re.DOTALL)
+    if reminder:
+        minutes=int(reminder.group(1))*(60 if reminder.group(2).lower().startswith("hora") else 1)
+        if 1<=minutes<=10080:
+            return {"kind":"reminder","minutes":minutes,"text":reminder.group(3).strip()}
+        return None
+    normalized=" ".join(unicodedata.normalize("NFKD",text.lower()).encode("ascii","ignore").decode().split()).strip(" .!?")
+    allowed={"abre la calculadora":"Calculadora","abre calculadora":"Calculadora","abre el bloc de notas":"Bloc de notas","abre bloc de notas":"Bloc de notas","abre el explorador":"Explorador","abre explorador":"Explorador"}
+    if normalized in allowed:
+        return {"kind":"app","name":allowed[normalized]}
+    news=re.fullmatch(r"(?:busca|consulta)\s+(?:noticias|titulares)\s+(?:de|sobre)\s+(.{1,180})",text,flags=re.IGNORECASE)
+    if news:
+        return {"kind":"news","query":news.group(1).strip()}
+    return None
+
+def action_description(action):
+    kind=action.get("kind")
+    if kind=="note":
+        return "Guardar esta nota privada:\n"+action["text"]
+    if kind=="reminder":
+        return f"Crear un recordatorio dentro de {action['minutes']} minutos:\n"+action["text"]
+    if kind=="app":
+        if action["name"] not in ("Calculadora","Bloc de notas","Explorador"):
+            raise ValueError("Aplicación no autorizada.")
+        return "Abrir "+action["name"]
+    if kind=="news":
+        return "Enviar esta consulta pública a Google News RSS:\n"+action["query"]
+    raise ValueError("Acción no permitida.")
