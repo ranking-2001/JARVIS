@@ -1,7 +1,7 @@
 name: JARVIS local checks
 on:
   push:
-    branches: [jarvis-7-local]
+    branches: [jarvis-7-local, mark58-local-integration]
 permissions:
   contents: read
 jobs:

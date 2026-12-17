@@ -331,5 +331,33 @@ class MobileTLSTests(unittest.TestCase):
                 server.server_close()
                 thread.join(3)
 
+class ModularProviderTests(unittest.TestCase):
+    def test_filter_split_reasoning(self):
+        from core.local_chat import visible_answer
+        self.assertEqual(visible_answer("<thi"),"")
+        self.assertEqual(visible_answer("<think>private"),"")
+        self.assertEqual(visible_answer("<think>private</think> Hola"),"Hola")
+        self.assertEqual(visible_answer("Hola <rea"),"Hola ")
+    def test_filter_history(self):
+        chat=LocalChat(request=lambda _:{"message":{"content":"<think>private</think>respuesta"}})
+        self.assertEqual(chat.ask("Hola"),"respuesta")
+        self.assertNotIn("private",str(chat.history))
+    def test_segments_no_duplicate(self):
+        from core.local_chat import SpeechSegments
+        s=SpeechSegments()
+        self.assertEqual(s.feed("Hola. Soy"),["Hola."])
+        self.assertEqual(s.feed("Hola. Soy JARVIS."),["Soy JARVIS."])
+        self.assertEqual(s.feed("Hola. Soy JARVIS.",True),[])
+    def test_provider_payload(self):
+        from core.local_chat import CompatibleLocalChat,create_local_chat
+        self.assertEqual(create_local_chat("lmstudio","local").port,1234)
+        self.assertEqual(create_local_chat("llamacpp","local").port,8080)
+        with self.assertRaises(ValueError): create_local_chat("remote","local")
+        with self.assertRaises(ValueError): CompatibleLocalChat.compatible_payload({"model":"m","messages":[{"images":["abc"]}]},True)
+    def test_history_budget(self):
+        from core.local_chat import bounded_history
+        history=[{"role":"user","content":"a"*100},{"role":"assistant","content":"b"*100}]*4
+        self.assertEqual(len(bounded_history(history,450)),4)
+
 if __name__ == "__main__":
     unittest.main()
