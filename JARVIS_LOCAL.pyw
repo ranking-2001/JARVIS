@@ -28,6 +28,7 @@ class Signals(QObject):
     report = pyqtSignal(str, str)
     audio_level = pyqtSignal(float)
     action_confirm = pyqtSignal(object)
+    standby = pyqtSignal()
 
 def main():
     os.chdir(Path(__file__).resolve().parent)
@@ -51,10 +52,15 @@ def main():
     cancelled = threading.Event()
     stopping = threading.Event()
     workers=[]
+    workers_lock=threading.Lock()
+    def register_worker(thread):
+        with workers_lock:
+            workers[:]=[t for t in workers if t.is_alive()]
+            if thread not in workers:
+                workers.append(thread)
     def start_worker(fn, **kwargs):
-        workers[:]=[t for t in workers if t.is_alive()]
         thread=threading.Thread(target=fn,kwargs=kwargs,daemon=True)
-        workers.append(thread)
+        register_worker(thread)
         thread.start()
     toolbar = QToolBar("Motor local", window)
     toolbar.setMovable(False)
@@ -121,6 +127,7 @@ def main():
     piper = {"voice": None}
     game = {"on": prefs["light"]}
     barge={"enabled":False}
+    repeat_wake={"enabled":False}
     barge_hit=threading.Event()
     permissions = PermissionSet()
     copies = CopyUndo()
@@ -155,6 +162,7 @@ def main():
         for widget in (mic, model, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled):
             widget.setEnabled(True)
         hud.set_state("SLEEPING")
+        window.setWindowTitle("JARVIS 8.2 · MARK IX | Voz local (preview)")
     signals.finished.connect(finish_ui)
 
     def update_models(names):
@@ -520,39 +528,46 @@ def main():
             if chat.model != current_model:
                 chat.reset()
                 chat.model = current_model
-            if wait_wake:
-                hud.write_log("SYS: Espera local activada. Di JARVIS para abrir el HUD. Puedes detenerla en cualquier momento.")
-                detected=wait_lightweight()
-                if detected is None:
-                    while wake_on.is_set() and not cancelled.is_set() and not stopping.is_set() and not hud.muted:
-                        phrase=capture_phrase()
-                        if re.search(r"\b(?:jarvis|yarvis|yárvis)\b",phrase,flags=re.IGNORECASE):
-                            detected=True
-                            break
-                if detected and not cancelled.is_set() and not stopping.is_set():
+            if not (record or loop or wait_wake):
+                direct_user_turn(text)
+                return
+            while not cancelled.is_set() and not stopping.is_set():
+                if wait_wake:
+                    hud.write_log("SYS: Espera local activa. Di JARVIS o Hey JARVIS según el detector configurado.")
+                    signals.standby.emit()
+                    detected=wait_lightweight()
+                    if detected is None:
+                        while wake_on.is_set() and not cancelled.is_set() and not stopping.is_set() and not hud.muted:
+                            phrase=capture_phrase()
+                            if re.search(r"\b(?:jarvis|yarvis|yárvis)\b",phrase,flags=re.IGNORECASE):
+                                detected=True
+                                break
+                    if not detected or cancelled.is_set() or stopping.is_set() or hud.muted:
+                        break
                     wake_on.clear()
                     continuous_on.set()
                     signals.wake.emit()
                     speak("¿En qué puedo ayudarle, señor?")
                     loop=True
-                if not continuous_on.is_set():
-                    return
-            if record or loop:
-                hud.write_log("SYS: Micrófono activo únicamente durante la escucha. Interrumpir lo detiene.")
+                farewell=False
                 while not cancelled.is_set() and not stopping.is_set():
-                    phrase = capture_phrase()
+                    phrase=capture_phrase()
                     if phrase:
-                        hud.write_log("Tú: " + phrase)
+                        hud.write_log("Tú: "+phrase)
                         if re.fullmatch(r"(?:adiós|adios|hasta luego|hasta mañana)(?: jarvis)?[.! ]*",phrase.strip(),flags=re.IGNORECASE):
                             speak("Hasta luego, señor.")
+                            farewell=True
                             break
                         direct_user_turn(phrase)
                     elif hud.muted:
                         break
                     if not loop or not continuous_on.is_set():
                         break
-            else:
-                direct_user_turn(text)
+                if wait_wake and farewell and repeat_wake["enabled"] and not cancelled.is_set() and not stopping.is_set() and not hud.muted:
+                    continuous_on.clear()
+                    wake_on.set()
+                    continue
+                break
         except Exception as exc:
             if not cancelled.is_set():
                 hud.write_log("ERR: " + str(exc)[:300])
@@ -605,7 +620,17 @@ def main():
         lock_ui()
         start_worker(run, wait_wake=True)
 
+    def standby_view():
+        for check, value in ((wake,True),(continuous,False)):
+            check.blockSignals(True)
+            check.setChecked(value)
+            check.blockSignals(False)
+        window.setWindowTitle("JARVIS · escucha local activa")
+        window.showMinimized()
+    signals.standby.connect(standby_view)
+
     def wake_view():
+        window.setWindowTitle("JARVIS 8.2 · conversación activa")
         wake.blockSignals(True)
         wake.setChecked(False)
         wake.blockSignals(False)
@@ -618,6 +643,7 @@ def main():
     signals.wake.connect(wake_view)
 
     def text_turn(text):
+        register_worker(threading.current_thread())
         if busy.locked():
             hud.write_log("SYS: Detén la conversación continua para escribir.")
             return
@@ -751,7 +777,7 @@ def main():
             extra(lambda: hud.write_log("SYS: Recordatorio cancelado." if store.cancel(ident.strip()) else "SYS: No encontrado."))
 
     def tick_reminders():
-        if store is None or busy.locked():
+        if store is None or (busy.locked() and not wake_on.is_set()):
             return
         try:
             for _, message in store.due():
@@ -1261,6 +1287,14 @@ def main():
             hud.write_log("SYS: Descarga del detector terminada. Reinicia JARVIS y prueba Esperar JARVIS.")
         extra(work)
 
+    def toggle_repeat_wake():
+        if repeat_wake["enabled"]:
+            repeat_wake["enabled"]=False
+            hud.write_log("SYS: Regreso a espera desactivado.")
+        elif QMessageBox.question(window,"Volver al modo de espera","¿Volver a minimizar JARVIS y reactivar la escucha local al despedirte, únicamente durante esta sesión? Puedes detenerla en cualquier momento.")==QMessageBox.StandardButton.Yes:
+            repeat_wake["enabled"]=True
+            hud.write_log("SYS: Regreso a modo espera activado para esta sesión.")
+
     def toggle_barge():
         if barge["enabled"]:
             barge["enabled"]=False
@@ -1303,7 +1337,7 @@ def main():
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
         ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app),
-        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Interrupción hablada (auriculares)",toggle_barge), ("Preparar voz Piper",prepare_piper)]:
+        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)
@@ -1313,6 +1347,21 @@ def main():
     wake.toggled.connect(toggle_wake)
     reset.clicked.connect(clear)
     hud.on_text_command = text_turn
+    from PyQt6.QtGui import QShortcut,QKeySequence
+    shortcut=QShortcut(QKeySequence("Ctrl+Shift+Space"),window)
+    shortcut.activated.connect(interrupt)
+    original_close=upstream.MainWindow.closeEvent
+    def local_close(self,event):
+        if self is window:
+            stopping.set()
+            cancelled.set()
+            continuous_on.clear()
+            wake_on.clear()
+            self._salir_de_verdad=True
+        original_close(self,event)
+        if self is window:
+            hud._app.quit()
+    upstream.MainWindow.closeEvent=local_close
     hud._app.aboutToQuit.connect(save_current_preferences)
     hud._app.aboutToQuit.connect(stopping.set)
     hud._app.aboutToQuit.connect(cancelled.set)
@@ -1331,8 +1380,11 @@ def main():
         cancelled.set()
         # Allow discovery threads to finish before Qt destroys its signal objects.
         deadline=time.monotonic()+7
-        for thread in list(workers):
-            thread.join(max(0,deadline-time.monotonic()))
+        with workers_lock:
+            active_workers=list(workers)
+        for thread in active_workers:
+            if thread is not threading.current_thread():
+                thread.join(max(0,deadline-time.monotonic()))
         guard.unlock()
 
 if __name__ == "__main__":
