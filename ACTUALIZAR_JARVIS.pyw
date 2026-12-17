@@ -90,6 +90,24 @@ def update(root):
             if not changed:
                 events.put(("done", "Ya tienes la última versión. No se modificó nada."))
                 return
+            # Verify the exact incoming core and tests before replacing anything.
+            exe = root / ".venv-local" / "Scripts" / "python.exe"
+            if not exe.is_file():
+                raise RuntimeError("No se encontró el Python de la instalación existente.")
+            for relative in ("core/local_chat.py", "test_local_chat.py"):
+                src = stage / relative
+                if not src.is_file():
+                    src.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(target(root, relative), src)
+                if git_hash(src.read_bytes()) != entries[relative]["sha"]:
+                    raise RuntimeError("No coincide el código que se va a probar.")
+            events.put(("status", "Ejecutando pruebas del motor antes de instalar…"))
+            result = subprocess.run([str(exe), "-m", "unittest", "-v", "test_local_chat"],
+                cwd=stage, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=60, creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+            if result.returncode:
+                raise RuntimeError("Pruebas fallidas; no se ha modificado la instalación.\n"+(result.stderr or result.stdout)[-1400:])
+            events.put(("status", "Pruebas del motor superadas. Aplicando cambios…"))
             backups = Path(tempfile.mkdtemp(prefix="version-", dir=target(root, ".jarvis-backups"))) if (root / ".jarvis-backups").is_dir() else None
             if backups is None:
                 target(root, ".jarvis-backups").mkdir()
@@ -142,7 +160,7 @@ GROUPS = (
     ('03  /  SISTEMA Y MANTENIMIENTO', 'Actualizaciones, diagnóstico y herramientas locales.', (
         ('Buscar actualizaciones', 'update'), ('Ver diagnóstico', 'log'),
         ('Copias del programa', 'copies'), ('Reiniciar centro', 'restart'),
-        ('Reparar JARVIS', 'repair'), ('Cambiar carpeta de JARVIS', 'choose'))),
+        ('Reparar JARVIS', 'repair'), ('Cambiar carpeta de JARVIS', 'choose'), ('Inicio con Windows (opcional)', 'startup'))),
 )
 
 
@@ -430,6 +448,34 @@ class Manager:
             os.startfile(str(folder))
         else:
             messagebox.showinfo("Copias", "Se creará una copia antes de aplicar cambios.")
+
+    def startup(self):
+        if self.updating or self.proc or not self.ready():
+            return
+        import winreg
+        key_path=r"Software\Microsoft\Windows\CurrentVersion\Run"
+        name="JarvisShadelightCenter"
+        exe=self.folder/".venv-local"/"Scripts"/"pythonw.exe"
+        script=self.folder/"ACTUALIZAR_JARVIS.pyw"
+        if not exe.is_file() or not script.is_file():
+            messagebox.showwarning("Inicio","Primero completa la actualización de la instalación.")
+            return
+        try:
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER,key_path,0,winreg.KEY_QUERY_VALUE|winreg.KEY_SET_VALUE) as key:
+                try:
+                    winreg.QueryValueEx(key,name)
+                    enabled=True
+                except FileNotFoundError:
+                    enabled=False
+                if enabled:
+                    if messagebox.askyesno("Inicio con Windows","¿Desactivar el inicio automático del centro de JARVIS?"):
+                        winreg.DeleteValue(key,name)
+                        self.status.set("Inicio automático desactivado.")
+                elif messagebox.askyesno("Inicio con Windows","¿Abrir el centro de JARVIS al iniciar tu sesión de Windows? El micrófono permanecerá apagado."):
+                    winreg.SetValueEx(key,name,0,winreg.REG_SZ,subprocess.list2cmdline([str(exe),str(script)]))
+                    self.status.set("Inicio automático del centro activado.")
+        except OSError as exc:
+            messagebox.showerror("Inicio con Windows",str(exc))
 
     def repair(self):
         if self.proc or self.updating or not self.ready():
