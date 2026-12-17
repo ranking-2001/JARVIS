@@ -1,5 +1,7 @@
 import unittest
-from core.local_chat import LocalChat, VoiceGate
+from core.local_chat import LocalChat, VoiceGate, LocalStore, read_document
+import tempfile
+from pathlib import Path
 
 class LocalTests(unittest.TestCase):
     def test_context_and_model(self):
@@ -48,6 +50,36 @@ class VoiceGateTests(unittest.TestCase):
         chat = LocalChat("model:cloud", request=lambda _: self.fail("network call"))
         with self.assertRaises(ValueError):
             chat.ask("Hola")
+
+class StoreTests(unittest.TestCase):
+    def test_memory_and_reminders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = LocalStore(Path(tmp)/"data.db", lambda s:s.encode(), lambda b:b.decode())
+            ident = store.remember("nota")
+            self.assertEqual(store.notes(), [(ident,"nota")])
+            self.assertTrue(store.forget(ident))
+            self.assertEqual(store.notes(), [])
+            rid = store.schedule("estudiar", 1)
+            self.assertEqual(store.due(now=0), [])
+            self.assertEqual(store.due(now=10**12), [(rid,"estudiar")])
+            self.assertEqual(store.due(now=10**12), [])
+    def test_document(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/"test.txt"
+            p.write_text("hola", encoding="utf-8")
+            self.assertEqual(read_document(p),"hola")
+            with self.assertRaises(ValueError):
+                read_document(Path(tmp)/"program.exe")
+    def test_context_and_image_not_persisted(self):
+        calls=[]
+        def fake(payload):
+            calls.append(payload)
+            return {"message":{"content":"ok"}}
+        chat=LocalChat(request=fake)
+        chat.ask("describe",context="nota",images=["abc"])
+        self.assertIn("nota",calls[-1]["messages"][0]["content"])
+        self.assertEqual(calls[-1]["messages"][-1]["images"],["abc"])
+        self.assertNotIn("images",chat.history[0])
 
 if __name__ == "__main__":
     unittest.main()
