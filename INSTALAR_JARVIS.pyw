@@ -51,7 +51,7 @@ def find_python():
             for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
                 for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
                     try:
-                        with winreg.OpenKey(hive, r"Software\Python\PythonCore\" + version + r"\InstallPath", 0, winreg.KEY_READ | view) as reg:
+                        with winreg.OpenKey(hive, chr(92).join(("Software", "Python", "PythonCore", version, "InstallPath")), 0, winreg.KEY_READ | view) as reg:
                             try:
                                 exe = winreg.QueryValueEx(reg, "ExecutablePath")[0]
                             except OSError:
