@@ -17,7 +17,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -41,13 +41,20 @@ def main():
     upstream.MainWindow._init_dictado = lambda self, cfg: None
     hud = upstream.JarvisUI("face.png")
     window = hud._win
-    window.setWindowTitle("JARVIS 8.0 · MARK IX | Voz local (preview)")
-    chat = LocalChat()
+    window.setWindowTitle("JARVIS 8.2 · MARK IX | Voz local (preview)")
+    prefs=load_preferences()
+    chat = LocalChat(prefs['model'] or 'qwen3.5:2b')
     signals = Signals()
     signals.audio_level.connect(lambda value: setattr(window.hud,"audio_level",value))
     busy = threading.Lock()
     cancelled = threading.Event()
     stopping = threading.Event()
+    workers=[]
+    def start_worker(fn, **kwargs):
+        workers[:]=[t for t in workers if t.is_alive()]
+        thread=threading.Thread(target=fn,kwargs=kwargs,daemon=True)
+        workers.append(thread)
+        thread.start()
     toolbar = QToolBar("Motor local", window)
     toolbar.setMovable(False)
     window.addToolBar(toolbar)
@@ -91,7 +98,7 @@ def main():
     mic = QPushButton("Hablar")
     toolbar.addWidget(mic)
     voice = QCheckBox("Voz activa")
-    voice.setChecked(True)
+    voice.setChecked(prefs["voice"])
     toolbar.addWidget(voice)
     stop = QPushButton("Interrumpir")
     toolbar.addWidget(stop)
@@ -101,7 +108,7 @@ def main():
     toolbar.addWidget(test_voice)
     update = QPushButton("Actualizar")
     toolbar.addWidget(update)
-    speech = {"enabled": True, "neural": False, "memory": False, "embedding": ""}
+    speech = {"enabled": prefs["voice"], "neural": prefs["neural"], "memory": False, "embedding": ""}
     research_enabled={"on":False}
     store = None
     try:
@@ -110,7 +117,7 @@ def main():
     except Exception as exc:
         hud.write_log("ERR: No se pudo preparar la memoria local: " + str(exc)[:180])
     piper = {"voice": None}
-    game = {"on": False}
+    game = {"on": prefs["light"]}
     permissions = PermissionSet()
     copies = CopyUndo()
     skill = {"name": "", "instruction": ""}
@@ -122,12 +129,20 @@ def main():
     neural.toggled.connect(lambda value: speech.update(neural=value))
     memory_enabled.toggled.connect(lambda value: speech.update(memory=value))
     selected = {"model": chat.model, "input": None, "output": None}
-    recognizer = {"engine": None}
+    recognizer = {"engine": None, "language": prefs["language"]}
     voice.toggled.connect(lambda value: speech.update(enabled=value))
     model.currentTextChanged.connect(lambda value: selected.update(model=value.strip()))
     input_device.currentIndexChanged.connect(lambda _: selected.update(input=input_device.currentData()))
     output_device.currentIndexChanged.connect(lambda _: selected.update(output=output_device.currentData()))
 
+    neural.setChecked(prefs["neural"])
+    avatar.setChecked(prefs["avatar"])
+    gaming.setChecked(prefs["light"])
+    def save_current_preferences():
+        try:
+            save_preferences({"model":selected["model"],"voice":voice.isChecked(),"neural":neural.isChecked(),"avatar":avatar.isChecked(),"light":gaming.isChecked(),"input_name":input_device.currentText() if input_device.currentData() is not None else "","output_name":output_device.currentText() if output_device.currentData() is not None else "","language":recognizer["language"],"auto_model":prefs["auto_model"]})
+        except OSError as exc:
+            hud.write_log("ERR: Preferencias: "+str(exc)[:100])
     def finish_ui():
         for check in (continuous, wake):
             check.blockSignals(True)
@@ -142,7 +157,7 @@ def main():
         previous = selected["model"]
         model.clear()
         model.addItems(names)
-        if previous in names:
+        if previous in names and not prefs["auto_model"]:
             model.setCurrentText(previous)
         elif names:
             import psutil
@@ -162,11 +177,15 @@ def main():
         output_device.addItem("Predeterminada", None)
         for label, token in outputs:
             output_device.addItem(label, token)
+        for combo, name in ((input_device,prefs["input_name"]),(output_device,prefs["output_name"])):
+            index=combo.findText(name)
+            if name and index>=0: combo.setCurrentIndex(index)
     signals.devices.connect(update_devices)
 
     def discover():
         try:
-            signals.models.emit(installed_models())
+            names=installed_models()
+            if not stopping.is_set(): signals.models.emit(names)
         except Exception as exc:
             hud.write_log("ERR: " + str(exc))
 
@@ -188,14 +207,14 @@ def main():
                 pythoncom.CoUninitialize()
         except Exception as exc:
             hud.write_log("ERR: No se pudieron enumerar salidas de voz: " + str(exc)[:160])
-        signals.devices.emit(ins, outs)
+        if not stopping.is_set(): signals.devices.emit(ins, outs)
 
     def lock_ui():
         for widget in (mic, model, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled):
             widget.setEnabled(False)
     signals.busy_ui.connect(lock_ui)
     signals.report.connect(hud.show_content)
-    refresh.clicked.connect(lambda: threading.Thread(target=discover, daemon=True).start())
+    refresh.clicked.connect(lambda: start_worker(discover))
 
     def interrupt():
         continuous_on.clear()
@@ -240,7 +259,9 @@ def main():
             return
         if speech["neural"] and not game["on"]:
             try:
-                speak_piper(text)
+                for part in sentence_chunks(text):
+                    if cancelled.is_set() or stopping.is_set(): break
+                    speak_piper(part)
                 return
             except Exception as exc:
                 hud.write_log("ERR: Piper no disponible; usando Windows: " + str(exc)[:150])
@@ -286,7 +307,7 @@ def main():
         if recognizer["engine"] is None:
             hud.write_log("SYS: Preparando Whisper local; la primera vez puede descargar el modelo.")
             from core.stt import WhisperSTT
-            recognizer["engine"] = WhisperSTT("base", "es")
+            recognizer["engine"] = WhisperSTT("base", recognizer["language"])
         if cancelled.is_set() or stopping.is_set():
             return ""
         hud.set_state("LISTENING")
@@ -317,10 +338,43 @@ def main():
             return ""
         return recognizer["engine"].transcribe(np.concatenate(frames)).strip()
 
+    def wait_lightweight():
+        if not wake_model_ready():
+            return None
+        try:
+            from openwakeword.model import Model
+            import sounddevice as sd
+            detector=Model(wakeword_models=["hey_jarvis"],inference_framework="onnx")
+            gate=WakeScore()
+            hud.write_log("SYS: Detector ligero activo. Di Hey JARVIS.")
+            with sd.InputStream(samplerate=16000,channels=1,dtype="int16",blocksize=1280,device=selected["input"]) as stream:
+                while wake_on.is_set() and not cancelled.is_set() and not stopping.is_set() and not hud.muted:
+                    block,overflow=stream.read(1280)
+                    if gate.feed(detector.predict(block.reshape(-1))):
+                        return True
+            return False
+        except Exception as exc:
+            hud.write_log("SYS: Detector ligero no disponible, usando Whisper: "+str(exc)[:140])
+            return None
+
     def answer_turn(text, context="", images=None):
         if not text or cancelled.is_set() or stopping.is_set():
             return
         hud.set_state("THINKING")
+        intent=local_intent(text) if not context and not images else None
+        if intent:
+            if intent=="time":
+                answer="Son las "+time.strftime("%H:%M")+"."
+            elif intent=="date":
+                answer="Hoy es "+time.strftime("%d/%m/%Y")+"."
+            else:
+                import psutil
+                ram=psutil.virtual_memory()
+                answer=f"RAM libre: {ram.available/2**30:.1f} GB. CPU: {psutil.cpu_percent(interval=.2):.0f} %."
+            hud.write_log("JARVIS: "+answer)
+            hud.show_content("Respuesta local",answer)
+            speak(answer)
+            return answer
         if skill["instruction"]:
             text = skill["instruction"] + "\nPetición: " + text
         if speech["memory"] and store:
@@ -364,15 +418,19 @@ def main():
                 chat.model = current_model
             if wait_wake:
                 hud.write_log("SYS: Espera local activada. Di JARVIS para abrir el HUD. Puedes detenerla en cualquier momento.")
-                while wake_on.is_set() and not cancelled.is_set() and not stopping.is_set() and not hud.muted:
-                    phrase = capture_phrase()
-                    if re.search(r"\b(?:jarvis|yarvis|yárvis)\b", phrase, flags=re.IGNORECASE):
-                        wake_on.clear()
-                        continuous_on.set()
-                        signals.wake.emit()
-                        speak("¿En qué puedo ayudarle, señor?")
-                        loop = True
-                        break
+                detected=wait_lightweight()
+                if detected is None:
+                    while wake_on.is_set() and not cancelled.is_set() and not stopping.is_set() and not hud.muted:
+                        phrase=capture_phrase()
+                        if re.search(r"\b(?:jarvis|yarvis|yárvis)\b",phrase,flags=re.IGNORECASE):
+                            detected=True
+                            break
+                if detected and not cancelled.is_set() and not stopping.is_set():
+                    wake_on.clear()
+                    continuous_on.set()
+                    signals.wake.emit()
+                    speak("¿En qué puedo ayudarle, señor?")
+                    loop=True
                 if not continuous_on.is_set():
                     return
             if record or loop:
@@ -406,7 +464,7 @@ def main():
             return
         cancelled.clear()
         lock_ui()
-        threading.Thread(target=run, kwargs={"record": True}, daemon=True).start()
+        start_worker(run, record=True)
 
     def toggle_continuous(enabled):
         if not enabled:
@@ -421,7 +479,7 @@ def main():
         cancelled.clear()
         continuous_on.set()
         lock_ui()
-        threading.Thread(target=run, kwargs={"loop": True}, daemon=True).start()
+        start_worker(run, loop=True)
 
     def toggle_wake(enabled):
         if not enabled:
@@ -441,7 +499,7 @@ def main():
         cancelled.clear()
         wake_on.set()
         lock_ui()
-        threading.Thread(target=run, kwargs={"wait_wake": True}, daemon=True).start()
+        start_worker(run, wait_wake=True)
 
     def wake_view():
         wake.blockSignals(True)
@@ -481,7 +539,7 @@ def main():
                 hud.set_state("SLEEPING" if hud.muted else "LISTENING")
                 busy.release()
                 signals.finished.emit()
-        threading.Thread(target=demo, daemon=True).start()
+        start_worker(demo)
 
     def update_app():
         if busy.locked():
@@ -516,7 +574,7 @@ def main():
                 hud.set_state("SLEEPING")
                 busy.release()
                 signals.finished.emit()
-        threading.Thread(target=work, daemon=True).start()
+        start_worker(work)
 
     def need_store():
         if store is None:
@@ -978,6 +1036,26 @@ def main():
     job_timer.timeout.connect(tick_jobs)
     job_timer.start(10000)
 
+    def prepare_wake():
+        if QMessageBox.question(window,"Activación ligera","¿Preparar OpenWakeWord y el modelo local Hey JARVIS? No se activa el micrófono durante la instalación.")!=QMessageBox.StandardButton.Yes:
+            return
+        def work():
+            exe=Path(sys.executable).with_name("python.exe")
+            kwargs={"creationflags":getattr(subprocess,"CREATE_NO_WINDOW",0),"timeout":600}
+            with (local_data_dir()/"wake-install.log").open("a",encoding="utf-8") as log:
+                subprocess.run([str(exe),"-m","pip","install","openwakeword"],stdout=log,stderr=subprocess.STDOUT,check=True,**kwargs)
+                subprocess.run([str(exe),"-c","import openwakeword.utils as u; u.download_models(['hey_jarvis'])"],stdout=log,stderr=subprocess.STDOUT,check=True,**kwargs)
+            hud.write_log("SYS: Descarga del detector terminada. Reinicia JARVIS y prueba Esperar JARVIS.")
+        extra(work)
+
+    def preferences_panel():
+        lang,ok=QInputDialog.getItem(window,"Idioma de reconocimiento","Idioma:",["es","en","auto"],["es","en","auto"].index(recognizer["language"]),False)
+        if ok:
+            recognizer.update(engine=None,language=lang)
+            prefs["auto_model"]=QMessageBox.question(window,"Selección de modelo","¿Recomendar automáticamente el modelo local según RAM al abrir?")==QMessageBox.StandardButton.Yes
+            save_current_preferences()
+            hud.write_log("SYS: Preferencias guardadas. Se aplicarán también al reiniciar.")
+
     def prepare_piper():
         if QMessageBox.question(window, "Preparar voz neuronal", "¿Instalar Piper en el entorno de JARVIS y descargar una voz española local? Necesita Internet una sola vez. No utiliza una API de pago.") != QMessageBox.StandardButton.Yes:
             return
@@ -1004,7 +1082,7 @@ def main():
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
         ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app),
-        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Preparar voz Piper",prepare_piper)]:
+        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)
@@ -1014,18 +1092,25 @@ def main():
     wake.toggled.connect(toggle_wake)
     reset.clicked.connect(clear)
     hud.on_text_command = text_turn
+    hud._app.aboutToQuit.connect(save_current_preferences)
     hud._app.aboutToQuit.connect(stopping.set)
     hud._app.aboutToQuit.connect(cancelled.set)
     hud._app.aboutToQuit.connect(continuous_on.clear)
     hud._app.aboutToQuit.connect(wake_on.clear)
     hud._app.aboutToQuit.connect(permissions.clear)
-    threading.Thread(target=discover, daemon=True).start()
-    threading.Thread(target=discover_audio, daemon=True).start()
+    start_worker(discover)
+    start_worker(discover_audio)
     hud.write_log("SYS: Voz activa. Prueba el sonido o activa conversación continua. La escucha no se inicia sola.")
     hud.set_state("SLEEPING")
     try:
         hud.root.mainloop()
     finally:
+        stopping.set()
+        cancelled.set()
+        # Allow discovery threads to finish before Qt destroys its signal objects.
+        deadline=time.monotonic()+7
+        for thread in list(workers):
+            thread.join(max(0,deadline-time.monotonic()))
         guard.unlock()
 
 if __name__ == "__main__":
