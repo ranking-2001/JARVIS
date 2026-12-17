@@ -59,3 +59,8 @@ desktop.ini
 *.temp
 config/certs/
 memory/tareas.db
+
+# Entorno y registros de la edición local
+.venv-local/
+instalacion-local.log
+jarvis-local.log
