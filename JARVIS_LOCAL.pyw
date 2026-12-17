@@ -6,6 +6,8 @@ import time
 import io
 import wave
 import tempfile
+import shutil
+import webbrowser
 import sys
 import subprocess
 import threading
@@ -109,6 +111,7 @@ def main():
             check.blockSignals(False)
         for widget in (mic, model, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled):
             widget.setEnabled(True)
+        hud.set_state("SLEEPING")
     signals.finished.connect(finish_ui)
 
     def update_models(names):
@@ -304,6 +307,8 @@ def main():
             return
         try:
             signals.busy_ui.emit()
+            if cancelled.is_set():
+                return
             if loop and not continuous_on.is_set() and not wait_wake:
                 return
             current_model = selected["model"]
@@ -316,7 +321,7 @@ def main():
                 hud.write_log("SYS: Espera local activada. Di JARVIS para abrir el HUD. Puedes detenerla en cualquier momento.")
                 while wake_on.is_set() and not cancelled.is_set() and not stopping.is_set() and not hud.muted:
                     phrase = capture_phrase()
-                    if re.search(r"\bjarvis\b", phrase, flags=re.IGNORECASE):
+                    if re.search(r"\b(?:jarvis|yarvis|yárvis)\b", phrase, flags=re.IGNORECASE):
                         wake_on.clear()
                         continuous_on.set()
                         signals.wake.emit()
@@ -331,6 +336,9 @@ def main():
                     phrase = capture_phrase()
                     if phrase:
                         hud.write_log("Tú: " + phrase)
+                        if re.fullmatch(r"(?:adiós|adios|hasta luego|hasta mañana)(?: jarvis)?[.! ]*",phrase.strip(),flags=re.IGNORECASE):
+                            speak("Hasta luego, señor.")
+                            break
                         answer_turn(phrase)
                     elif hud.muted:
                         break
@@ -587,6 +595,100 @@ def main():
             answer_turn(question, images=[encoded])
         extra(work)
 
+    def camera():
+        if QMessageBox.question(window,"Cámara local","¿Tomar una única fotografía con tu cámara? Se mostrará antes de enviarla al modelo local y no se guardará.") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            import cv2
+        except ImportError:
+            QMessageBox.information(window,"Cámara","El módulo OpenCV no está instalado. Puedes prepararlo en Herramientas.")
+            return
+        camera_device = cv2.VideoCapture(0)
+        try:
+            ok, frame = camera_device.read()
+            if not ok:
+                raise RuntimeError("No se pudo leer la cámara.")
+            ok, jpeg = cv2.imencode(".jpg",frame)
+            if not ok:
+                raise RuntimeError("No se pudo convertir la imagen.")
+            data = jpeg.tobytes()
+        except Exception as exc:
+            QMessageBox.warning(window,"Cámara",str(exc))
+            return
+        finally:
+            camera_device.release()
+        from PyQt6.QtGui import QPixmap
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QDialog, QVBoxLayout, QDialogButtonBox
+        preview=QDialog(window)
+        preview.setWindowTitle("Revisar captura local")
+        layout=QVBoxLayout(preview)
+        image_label=QLabel()
+        pix=QPixmap()
+        pix.loadFromData(data)
+        image_label.setPixmap(pix.scaled(640,480,Qt.AspectRatioMode.KeepAspectRatio))
+        layout.addWidget(image_label)
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(preview.accept)
+        buttons.rejected.connect(preview.reject)
+        layout.addWidget(buttons)
+        if preview.exec()!=QDialog.DialogCode.Accepted:
+            return
+        question, ok = QInputDialog.getText(window,"Analizar cámara","Pregunta:",text="Describe lo que se ve.")
+        if ok and question.strip():
+            def work():
+                if not vision_available(chat.model):
+                    raise RuntimeError("Selecciona un modelo local con visión.")
+                answer_turn(question,images=[base64.b64encode(data).decode("ascii")])
+            extra(work)
+
+    def prepare_camera():
+        if QMessageBox.question(window,"Preparar cámara","¿Instalar OpenCV en el entorno de JARVIS? No se activará la cámara durante la instalación.") != QMessageBox.StandardButton.Yes:
+            return
+        def work():
+            exe=Path(sys.executable).with_name("python.exe")
+            with (local_data_dir()/"camera-install.log").open("a",encoding="utf-8") as log:
+                subprocess.run([str(exe),"-m","pip","install","opencv-python"],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+            hud.write_log("SYS: Dependencia de cámara preparada. Reinicia JARVIS si es necesario.")
+        extra(work)
+
+    def system_info():
+        def work():
+            import psutil
+            ram=psutil.virtual_memory()
+            disk=psutil.disk_usage(str(Path.home().anchor))
+            result=f"CPU: {psutil.cpu_percent(interval=.3)} %\nRAM disponible: {ram.available/2**30:.1f} GB de {ram.total/2**30:.1f} GB\nDisco libre: {disk.free/2**30:.1f} GB"
+            signals.report.emit("Estado del sistema",result)
+            hud.write_log("SYS: "+result.replace("\n"," · "))
+        extra(work)
+
+    def open_known_app():
+        apps={"Calculadora":["calc.exe"],"Bloc de notas":["notepad.exe"],"Explorador":["explorer.exe"]}
+        name,ok=QInputDialog.getItem(window,"Abrir aplicación","Aplicación de Windows:",list(apps),0,False)
+        if not ok or name not in apps:
+            return
+        try:
+            subprocess.Popen(apps[name],shell=False)
+            hud.write_log("SYS: Solicitud de apertura enviada a Windows: "+name+" (ventana no verificada).")
+        except OSError as exc:
+            hud.write_log("ERR: "+str(exc))
+
+    def research_agent():
+        query,ok=QInputDialog.getText(window,"Agente de investigación","Tema público (solo se envía la consulta a Wikipedia):")
+        if not ok or not query.strip():
+            return
+        def work():
+            sources=research(query)
+            if not sources:
+                raise RuntimeError("Sin referencias.")
+            if cancelled.is_set():
+                return
+            hud.write_log("SYS: Investigador · preparando informe local a partir de referencias públicas.")
+            answer_turn("Elabora un informe en español con resumen, hechos verificables, limitaciones y referencias sobre "+query+". No inventes fuentes ni actualizaciones.",sources)
+            if not cancelled.is_set():
+                hud.write_log("SYS: Fuentes consultadas:\n"+sources)
+        extra(work)
+
     def prepare_piper():
         if QMessageBox.question(window, "Preparar voz neuronal", "¿Instalar Piper en el entorno de JARVIS y descargar una voz española local? Necesita Internet una sola vez. No utiliza una API de pago.") != QMessageBox.StandardButton.Yes:
             return
@@ -611,7 +713,9 @@ def main():
         ("Crear recordatorio",schedule), ("Ver recordatorios",list_reminders), ("Cancelar recordatorio",cancel_reminder),
         ("Investigar en Wikipedia",research_topic), ("Analizar documento de texto",document),
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
-        ("Preparar voz Piper",prepare_piper)]:
+        ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
+        ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app),
+        ("Agente de investigación",research_agent), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)
