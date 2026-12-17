@@ -295,7 +295,14 @@ def main():
         if speech["memory"] and store:
             notes = "\n".join(note for _, note in store.notes())[:1800]
             context = (context + "\nNotas seleccionadas: " + notes).strip()
-        answer = chat.ask(text, context=context, images=images)
+        last_update=[0.0]
+        def progress(partial):
+            now=time.monotonic()
+            if now-last_update[0]>.25 and not cancelled.is_set():
+                last_update[0]=now
+                hud.show_content("Respuesta en curso",partial)
+        answer = chat.ask(text, context=context, images=images, on_chunk=progress,
+                          cancelled=lambda: cancelled.is_set() or stopping.is_set())
         if not cancelled.is_set() and not stopping.is_set():
             hud.write_log("JARVIS: " + answer)
             hud.show_content("Conversación local", answer)

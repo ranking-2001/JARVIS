@@ -18,6 +18,12 @@ class LocalTests(unittest.TestCase):
         chat.reset()
         self.assertEqual(chat.history, [])
 
+    def test_cancel_no_history(self):
+        chat = LocalChat(request=lambda _: {"message":{"content":"ok"}})
+        with self.assertRaises(RuntimeError):
+            chat.ask("Hola", cancelled=lambda: True)
+        self.assertEqual(chat.history, [])
+
     def test_empty(self):
         chat = LocalChat(request=lambda _: self.fail("no request"))
         self.assertEqual(chat.ask("  "), "")
