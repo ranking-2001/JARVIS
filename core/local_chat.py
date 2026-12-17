@@ -112,6 +112,7 @@ class LocalChat:
             headers={"Content-Type":"application/json"})
         parts=[]
         total=0
+        finished=False
         try:
             with opener.open(req,timeout=120) as response:
                 while True:
@@ -133,11 +134,14 @@ class LocalChat:
                         parts.append(fragment)
                         on_chunk("".join(parts))
                     if obj.get("done"):
+                        finished=True
                         break
         except urllib.error.HTTPError as exc:
             if exc.code==404:
                 raise RuntimeError("Modelo no encontrado en Ollama.") from exc
             raise RuntimeError("Ollama devolvió HTTP "+str(exc.code)) from exc
+        if not finished:
+            raise RuntimeError("Ollama cerró la respuesta antes de finalizar.")
         return {"message":{"content":"".join(parts)}}
 
     def ask(self, text, context="", images=None, on_chunk=None, cancelled=None):
@@ -937,7 +941,7 @@ def parse_user_action(text):
     allowed={"abre la calculadora":"Calculadora","abre calculadora":"Calculadora","abre el bloc de notas":"Bloc de notas","abre bloc de notas":"Bloc de notas","abre el explorador":"Explorador","abre explorador":"Explorador"}
     if normalized in allowed:
         return {"kind":"app","name":allowed[normalized]}
-    news=re.fullmatch(r"(?:busca|consulta)\s+(?:noticias|titulares)\s+(?:de|sobre)\s+(.{1,180})",text,flags=re.IGNORECASE)
+    news=re.fullmatch(r"(?:busca|consulta)\s+(?:noticias|titulares)\s+(?:del?|sobre)\s+(.{1,180})",text,flags=re.IGNORECASE)
     if news:
         return {"kind":"news","query":news.group(1).strip()}
     return None

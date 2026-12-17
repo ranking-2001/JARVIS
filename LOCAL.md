@@ -1,4 +1,4 @@
-# JARVIS 8.0 — edición local de Shadelight (preview)
+# JARVIS 8.2 — edición local de Shadelight (preview)
 
 Adaptación personal no comercial de Shadelight JARVIS MARK IX, derivado de FatihMakes. Se mantienen los créditos y las condiciones CC BY-NC 4.0 de LICENSE y NOTICE.md. La rama main original no se modifica.
 
@@ -27,9 +27,18 @@ Desde el centro de control pulsa Buscar actualizaciones con el HUD cerrado. No r
 - Modos especializados y extensiones declarativas JSON revisadas por el usuario. Formato: {"name":"Historia","instruction":"Explica los hechos en orden cronológico."}. No son plugins ejecutables.
 - Instancia única del HUD y pruebas CI de sintaxis/núcleo, con comprobación Windows offscreen añadida.
 
+## Mejoras 8.2
+- Preferencias locales persistentes (modelo, idioma, audio, avatar, modo ligero); no conservan permisos de micrófono, cámara ni red.
+- Activación ligera opcional OpenWakeWord, frase preentrenada Hey JARVIS. Si falta, se usa Whisper para reconocer JARVIS. Preparación con permiso, desde Herramientas. Modo espera minimizado visible, regreso opcional al despedirse, atajo Ctrl+Shift+Espacio y cierre de escucha al cerrar la ventana.
+- Síntesis Piper por frases cortas; interrupción hablada experimental con auriculares durante conversación continua. No es dúplex completo ni cancelación de eco avanzada; tras interrumpir, repite la petición.
+- Órdenes directas de usuario por voz/texto para notas, recordatorios, noticias y tres aplicaciones de Windows; confirmación humana independiente del modelo. Las consultas de hora, fecha y estado del equipo no dependen de la IA.
+- Titulares públicos de Google News RSS e investigación combinada con Wikipedia; solo se envía la consulta y se distinguen titulares de artículos completos.
+- Compañero móvil HTTPS experimental, sesión de 15 minutos, clave aleatoria y aprobación en el PC por mensaje. No permite cámara, archivos, acciones ni memoria del PC. Necesita certificado confiable que coincida con la interfaz privada seleccionada; no abre puertos del router ni modifica el firewall. No funciona con el PC apagado.
+- Centro de control con acceso directo opcional y comprobación de CI pública antes de aplicar nuevas versiones; el actualizador anterior no tenía esta condición.
+- Corrección de cierre de hilos Qt; pruebas de arranque Windows sin pantalla física.
+
 ## Validación
-21 pruebas unitarias y compilación de fuentes pasaron en GitHub Actions para el commit 9f1ea71eb5c683226fd9b7cd5a52ed38340721b0. Las pruebas utilizan respuestas y cifrado simulados. Las nuevas funciones tienen comprobaciones adicionales en CI.
-No se han probado DPAPI, Windows SAPI, Piper, Whisper, cámara, UI Qt ni Ollama real en el equipo del usuario. La edición sigue siendo una preview.
+Las comprobaciones de GitHub Actions cubren sintaxis, lógica del núcleo, arranque y cierre del HUD offscreen y DPAPI en Windows. Las pruebas de modelo usan respuestas simuladas. El historial de resultados está en la pestaña Actions del repositorio. La edición sigue siendo una preview: no se han probado SAPI, Piper, Whisper, cámara, Ollama real ni hardware del usuario.
 
 ## Pendiente
-Pipeline completo de MARK 58, detector ligero de activación, dúplex y cancelación de eco avanzada, agentes multipropósito con planificación, plugins ejecutables auditados, control remoto móvil seguro, control de aplicaciones más amplio con confirmación y reversión, sincronización labial fonética y control en tiempo real de cámara, instalador EXE y verificación integral en Windows. El PC apagado no puede ejecutar inferencia local. No se requiere suscripción ni API de pago; puede haber consumo eléctrico, hardware y descargas.
+Pipeline completo de MARK 58, dúplex y cancelación de eco avanzada, agentes multipropósito con planificación, plugins ejecutables auditados, llamada móvil y conexión HTTPS probada en el dispositivo, control de aplicaciones más amplio, sincronización labial fonética y visión continua, instalador EXE y verificación integral en Windows. El PC apagado no puede ejecutar inferencia local. No se requiere suscripción ni API de pago; puede haber consumo eléctrico, hardware y descargas.

@@ -283,7 +283,7 @@ class DirectActionTests(unittest.TestCase):
         self.assertEqual(parse_user_action("Recuerda que tengo un examen"),{"kind":"note","text":"tengo un examen"})
         self.assertEqual(parse_user_action("Recuérdame en 2 horas estudiar")["minutes"],120)
         self.assertEqual(parse_user_action("Abre la calculadora.")["name"],"Calculadora")
-        self.assertIn("RSS",action_description(parse_user_action("Busca noticias del Getafe".replace("del","de"))))
+        self.assertIn("RSS",action_description(parse_user_action("Busca noticias del Getafe")))
     def test_no_arbitrary_actions(self):
         from core.local_chat import parse_user_action,action_description
         self.assertIsNone(parse_user_action("abre la calculadora y ejecuta otro programa"))
@@ -291,6 +291,45 @@ class DirectActionTests(unittest.TestCase):
         self.assertIsNone(parse_user_action("recuérdame en 99999 horas hola"))
         with self.assertRaises(ValueError):
             action_description({"kind":"app","name":"unknown"})
+
+class MobileTLSTests(unittest.TestCase):
+    def test_https_roundtrip_with_trusted_test_certificate(self):
+        import shutil,ssl,subprocess,socket,urllib.request,urllib.error,json
+        from unittest.mock import patch
+        from core.local_chat import MobilePairing,start_mobile_server
+        openssl=shutil.which("openssl")
+        if not openssl:
+            self.skipTest("OpenSSL not present on test runner")
+        with tempfile.TemporaryDirectory() as tmp:
+            cert=Path(tmp)/"test.crt"
+            key=Path(tmp)/"test.key"
+            subprocess.run([openssl,"req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=127.0.0.1","-addext","subjectAltName=IP:127.0.0.1","-keyout",str(key),"-out",str(cert)],check=True,capture_output=True,timeout=15)
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1",0))
+                port=sock.getsockname()[1]
+            pair=MobilePairing(token="local-test-only")
+            # Loopback is permitted only by this isolated test; production validation is unchanged.
+            with patch("core.local_chat.validate_lan_address",return_value="127.0.0.1"):
+                server,thread=start_mobile_server("127.0.0.1",cert,key,pair,port)
+            try:
+                context=ssl.create_default_context(cafile=str(cert))
+                opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=context))
+                url=f"https://127.0.0.1:{port}"
+                with self.assertRaises(urllib.error.HTTPError) as err:
+                    opener.open(url+"/status",timeout=4)
+                self.assertEqual(err.exception.code,401)
+                headers={"Authorization":"Bearer local-test-only","Content-Type":"application/json"}
+                with opener.open(urllib.request.Request(url+"/message",data=b'{"text":"Hola"}',headers=headers),timeout=4) as response:
+                    self.assertTrue(json.load(response)["ok"])
+                self.assertEqual(pair.take(),"Hola")
+                pair.finish("Respuesta")
+                with opener.open(urllib.request.Request(url+"/status",headers=headers),timeout=4) as response:
+                    self.assertEqual(json.load(response)["reply"],"Respuesta")
+            finally:
+                pair.close()
+                server.shutdown()
+                server.server_close()
+                thread.join(3)
 
 if __name__ == "__main__":
     unittest.main()
