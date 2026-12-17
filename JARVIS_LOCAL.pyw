@@ -18,7 +18,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -502,6 +502,9 @@ def main():
                     speak(answer)
                 return answer
             return None
+        except Exception:
+            cancelled.set()
+            raise
         finally:
             voice_stop.set()
             if speaker_thread and speaker_thread.is_alive():
@@ -1337,6 +1340,47 @@ def main():
     mobile_timer.timeout.connect(tick_mobile)
     mobile_timer.start(1000)
 
+    def window_control():
+        if not allow("apps","Consultar ventanas abiertas y controlar únicamente la seleccionada."):
+            return
+        try:
+            rows=visible_windows()
+            if not rows:
+                QMessageBox.information(window,"Ventanas","No hay ventanas externas disponibles.")
+                return
+            labels=[f"{i+1}. {row['app']} · {row['title']}" for i,row in enumerate(rows)]
+            choice,ok=QInputDialog.getItem(window,"Ventanas abiertas","Selecciona una ventana:",labels,0,False)
+            if not ok: return
+            actions={"Traer al frente":"focus","Minimizar":"minimize","Maximizar":"maximize","Restaurar":"restore"}
+            action,ok=QInputDialog.getItem(window,"Control de ventana","Acción:",list(actions),0,False)
+            if not ok: return
+            row=rows[labels.index(choice)]
+            if QMessageBox.question(window,"Confirmar ventana",action+" · "+row["app"]+" ¿Continuar?")!=QMessageBox.StandardButton.Yes:
+                return
+            def work():
+                result=checked_window_action(row,actions[action])
+                hud.write_log("SYS: "+result["status"]+" · "+result["detail"])
+                signals.report.emit("Resultado de ventana",result["detail"])
+            extra(work)
+        except Exception as exc:
+            QMessageBox.warning(window,"Ventanas",str(exc)[:200])
+
+    def weekly_reminder():
+        if not need_store(): return
+        text,ok=QInputDialog.getText(window,"Rutina semanal","Texto del aviso:")
+        if not ok or not text.strip(): return
+        days,ok=QInputDialog.getItem(window,"Rutina semanal","Días:",["Lunes a viernes","Sábado y domingo","Todos los días","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado","Domingo"],0,False)
+        if not ok: return
+        mapping={"Lunes a viernes":[0,1,2,3,4],"Sábado y domingo":[5,6],"Todos los días":list(range(7)),
+                 "Lunes":[0],"Martes":[1],"Miércoles":[2],"Jueves":[3],"Viernes":[4],"Sábado":[5],"Domingo":[6]}
+        clock,ok=QInputDialog.getText(window,"Rutina semanal","Hora local (HH:MM):",text="19:30")
+        if not ok: return
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d",clock):
+            QMessageBox.warning(window,"Rutina","Hora inválida.")
+            return
+        h,m=map(int,clock.split(":"))
+        extra(lambda: hud.write_log("SYS: Rutina semanal guardada · "+store.schedule_weekly(text,mapping[days],h,m)))
+
     def prepare_wake():
         if QMessageBox.question(window,"Activación ligera","¿Preparar OpenWakeWord y el modelo local Hey JARVIS? No se activa el micrófono durante la instalación.")!=QMessageBox.StandardButton.Yes:
             return
@@ -1394,11 +1438,11 @@ def main():
     menu = QMenu(tools)
     for label, fn in [
         ("Guardar nota privada",remember), ("Ver notas",list_notes), ("Editar nota",edit_note), ("Buscar notas relevantes",search_notes), ("Eliminar nota",forget),
-        ("Crear recordatorio",schedule), ("Ver recordatorios",list_reminders), ("Cancelar recordatorio",cancel_reminder),
+        ("Crear recordatorio",schedule), ("Rutina semanal",weekly_reminder), ("Ver recordatorios",list_reminders), ("Cancelar recordatorio",cancel_reminder),
         ("Investigar en Wikipedia",research_topic), ("Analizar documento / PDF / Word",document), ("Preparar lector PDF",prepare_pdf),
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
-        ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app),
+        ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app), ("Control de ventanas abiertas",window_control),
         ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Importar extensión JSON",import_extension), ("Eliminar extensión",remove_extension), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)

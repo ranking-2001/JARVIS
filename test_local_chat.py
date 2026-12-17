@@ -359,5 +359,33 @@ class ModularProviderTests(unittest.TestCase):
         history=[{"role":"user","content":"a"*100},{"role":"assistant","content":"b"*100}]*4
         self.assertEqual(len(bounded_history(history,450)),4)
 
+class WindowRoutineTests(unittest.TestCase):
+    def test_window_verification(self):
+        from core.local_chat import checked_window_action
+        row={"hwnd":10,"pid":1,"created":2.0}
+        class Adapter:
+            def apply(self,h,a): self.called=(h,a)
+            def verified(self,h,a): return a=="focus"
+        a=Adapter()
+        self.assertEqual(checked_window_action(row,"focus",lambda:[row],a)["status"],"done")
+        self.assertEqual(checked_window_action(row,"maximize",lambda:[row],a)["status"],"unverified")
+        self.assertEqual(checked_window_action(row,"focus",lambda:[{**row,"pid":2}],a)["status"],"failed")
+        with self.assertRaises(ValueError): checked_window_action(row,"terminate",lambda:[row],a)
+    def test_weekly_reminder_and_cancel(self):
+        import datetime as dt
+        from core.local_chat import next_weekly_due
+        start=dt.datetime(2026,12,17,12,0).timestamp()
+        next_due=next_weekly_due(start,[0],9,30)
+        value=dt.datetime.fromtimestamp(next_due)
+        self.assertEqual((value.weekday(),value.hour,value.minute),(0,9,30))
+        with tempfile.TemporaryDirectory() as tmp:
+            store=LocalStore(Path(tmp)/"data.db",lambda s:s.encode(),lambda b:b.decode())
+            ident=store.schedule_weekly("estudiar",[0,2],19,30)
+            due=store.reminders()[0][1]
+            self.assertEqual(store.due(now=due),[(ident,"estudiar")])
+            self.assertGreater(store.reminders()[0][1],due)
+            self.assertTrue(store.cancel(ident))
+            self.assertEqual(store.reminders(),[])
+
 if __name__ == "__main__":
     unittest.main()

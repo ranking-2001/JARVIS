@@ -204,6 +204,7 @@ class LocalStore:
             db.execute("CREATE TABLE IF NOT EXISTS research_jobs (id TEXT PRIMARY KEY, created REAL NOT NULL, topic BLOB NOT NULL, sources BLOB, status TEXT NOT NULL, report_id TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS note_vectors (id TEXT NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL, PRIMARY KEY(id,model))")
             db.execute("CREATE TABLE IF NOT EXISTS prompt_extensions (name TEXT PRIMARY KEY, instruction BLOB NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS weekly_reminders (id TEXT PRIMARY KEY, due REAL NOT NULL, body BLOB NOT NULL, weekdays TEXT NOT NULL, hour INTEGER NOT NULL, minute INTEGER NOT NULL)")
     @staticmethod
     def _protect(text):
         import win32crypt
@@ -352,12 +353,26 @@ class LocalStore:
         with self.connect() as db:
             db.execute("INSERT INTO reminders (id,due,body,delivered,repeat_seconds) VALUES (?,?,?,0,?)", (ident, time.time()+60*minutes, self.protect(text.strip()),60*repeat_minutes))
         return ident
+    def schedule_weekly(self,text,weekdays,hour,minute):
+        if not text.strip() or len(text)>500:
+            raise ValueError("Recordatorio inválido.")
+        weekdays=sorted(set(weekdays))
+        due=next_weekly_due(time.time(),weekdays,hour,minute)
+        ident=uuid.uuid4().hex[:12]
+        with self.connect() as db:
+            db.execute("INSERT INTO weekly_reminders VALUES (?,?,?,?,?,?)",(ident,due,self.protect(text.strip()),json.dumps(weekdays),hour,minute))
+        return ident
+
     def reminders(self):
         with self.connect() as db:
-            return [(i,d,self.reveal(b)) for i,d,b in db.execute("SELECT id,due,body FROM reminders WHERE delivered=0 ORDER BY due")]
+            items=[(i,d,self.reveal(b)) for i,d,b in db.execute("SELECT id,due,body FROM reminders WHERE delivered=0 ORDER BY due")]
+            items.extend((i,d,self.reveal(b)+" [semanal]") for i,d,b in db.execute("SELECT id,due,body FROM weekly_reminders"))
+            return sorted(items,key=lambda row:row[1])
     def cancel(self, ident):
         with self.connect() as db:
-            return db.execute("DELETE FROM reminders WHERE id=?", (ident,)).rowcount > 0
+            a=db.execute("DELETE FROM reminders WHERE id=?", (ident,)).rowcount
+            b=db.execute("DELETE FROM weekly_reminders WHERE id=?", (ident,)).rowcount
+            return a+b>0
     def due(self, now=None):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -370,6 +385,11 @@ class LocalStore:
                     db.execute("UPDATE reminders SET due=? WHERE id=?",(next_due,ident))
                 else:
                     db.execute("UPDATE reminders SET delivered=1 WHERE id=?",(ident,))
+            weekly=db.execute("SELECT id,body,weekdays,hour,minute FROM weekly_reminders WHERE due<=?",(now,)).fetchall()
+            for ident,body,days,hour,minute in weekly:
+                items.append((ident,self.reveal(body)))
+                next_due=next_weekly_due(now,json.loads(days),hour,minute)
+                db.execute("UPDATE weekly_reminders SET due=? WHERE id=?",(next_due,ident))
             return items
 
 def terms(text):
@@ -1126,3 +1146,77 @@ class SpeechSegments:
             self.cursor+=end
             if piece: parts.append(piece)
         return parts
+
+
+# Explicit, verified Windows controls. Only a selected visible window may be
+# targeted, never an arbitrary process, shell command or background action.
+WINDOW_ACTIONS=("focus","minimize","maximize","restore")
+def visible_windows():
+    import win32gui,win32process,psutil
+    own=os.getpid()
+    rows=[]
+    def visit(hwnd,_):
+        if not win32gui.IsWindowVisible(hwnd):
+            return True
+        title=win32gui.GetWindowText(hwnd).strip()
+        if not title: return True
+        try:
+            _,pid=win32process.GetWindowThreadProcessId(hwnd)
+            proc=psutil.Process(pid)
+            if pid==own or any(p.pid==own for p in proc.parents()):
+                return True
+            rows.append({"hwnd":int(hwnd),"pid":pid,"created":proc.create_time(),"app":proc.name(),"title":title[:140]})
+        except (psutil.Error,OSError):
+            pass
+        return True
+    win32gui.EnumWindows(visit,None)
+    return rows[:120]
+
+def checked_window_action(row,action,list_windows=None,adapter=None):
+    """The adapter is injectable for tests. Verify identity before any action."""
+    if action not in WINDOW_ACTIONS:
+        raise ValueError("Acción de ventana no autorizada.")
+    keys=("hwnd","pid","created")
+    current=next((x for x in (list_windows or visible_windows)()
+                  if all(x.get(k)==row.get(k) for k in keys)),None)
+    if current is None:
+        return {"status":"failed","detail":"La ventana seleccionada ya no coincide."}
+    if adapter is None:
+        import win32gui,win32con
+        class WinAdapter:
+            def apply(self,hwnd,action):
+                if action=="focus":
+                    if win32gui.IsIconic(hwnd): win32gui.ShowWindow(hwnd,win32con.SW_RESTORE)
+                    win32gui.SetForegroundWindow(hwnd)
+                else:
+                    win32gui.ShowWindow(hwnd,{"minimize":win32con.SW_MINIMIZE,
+                        "maximize":win32con.SW_MAXIMIZE,"restore":win32con.SW_RESTORE}[action])
+            def verified(self,hwnd,action):
+                if action=="focus": return win32gui.GetForegroundWindow()==hwnd
+                if action=="minimize": return bool(win32gui.IsIconic(hwnd))
+                maximized=win32gui.GetWindowPlacement(hwnd)[1]==win32con.SW_SHOWMAXIMIZED
+                if action=="maximize": return maximized
+                return not win32gui.IsIconic(hwnd) and not maximized
+        adapter=WinAdapter()
+    try:
+        adapter.apply(current["hwnd"],action)
+        time.sleep(.15)
+        valid=adapter.verified(current["hwnd"],action)
+        return {"status":"done" if valid else "unverified",
+            "detail":"Estado confirmado por Windows." if valid else "Windows no confirmó el resultado."}
+    except Exception as exc:
+        return {"status":"failed","detail":str(exc)[:160]}
+
+def next_weekly_due(now, weekdays, hour, minute):
+    """Local wall-clock scheduling; Monday=0. DST follows system local time."""
+    import datetime as dt
+    days=set(weekdays)
+    if not days or not days.issubset(range(7)) or not 0<=hour<=23 or not 0<=minute<=59:
+        raise ValueError("Horario inválido.")
+    local=dt.datetime.fromtimestamp(now)
+    for offset in range(8):
+        date=local.date()+dt.timedelta(days=offset)
+        if date.weekday() in days:
+            target=dt.datetime.combine(date,dt.time(hour,minute)).timestamp()
+            if target>now: return target
+    raise RuntimeError("No se pudo calcular el siguiente aviso.")
