@@ -1,5 +1,5 @@
 import unittest
-from core.local_chat import LocalChat
+from core.local_chat import LocalChat, VoiceGate
 
 class LocalTests(unittest.TestCase):
     def test_context_and_model(self):
@@ -31,6 +31,23 @@ class LocalTests(unittest.TestCase):
         for i in range(12):
             chat.ask(str(i))
         self.assertEqual(len(chat.history), 8)
+
+class VoiceGateTests(unittest.TestCase):
+    def test_silence_timeout(self):
+        gate = VoiceGate(wait_frames=3)
+        self.assertEqual([gate.feed(0) for _ in range(3)], ["waiting", "waiting", "timeout"])
+
+    def test_speech_and_end(self):
+        gate = VoiceGate(start_frames=2, silence_frames=3)
+        self.assertEqual(gate.feed(.1), "waiting")
+        self.assertEqual(gate.feed(.1), "start")
+        self.assertEqual(gate.feed(.1), "speech")
+        self.assertEqual([gate.feed(0) for _ in range(3)], ["speech", "speech", "end"])
+
+    def test_cloud_refused(self):
+        chat = LocalChat("model:cloud", request=lambda _: self.fail("network call"))
+        with self.assertRaises(ValueError):
+            chat.ask("Hola")
 
 if __name__ == "__main__":
     unittest.main()
