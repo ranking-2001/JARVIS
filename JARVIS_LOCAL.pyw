@@ -1,20 +1,29 @@
 """Shadelight MARK IX HUD with a local Ollama text/voice entry point."""
 import os
+import base64
+import re
+import time
+import io
+import wave
+import tempfile
 import sys
 import subprocess
 import threading
 from collections import deque
 from pathlib import Path
 import numpy as np
-from PyQt6.QtCore import QObject, pyqtSignal
-from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox
+from PyQt6.QtCore import QObject, pyqtSignal, QTimer
+from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir
 
 class Signals(QObject):
     finished = pyqtSignal()
     models = pyqtSignal(list)
     devices = pyqtSignal(list, list)
+    wake = pyqtSignal()
+    busy_ui = pyqtSignal()
+    report = pyqtSignal(str, str)
 
 def main():
     os.chdir(Path(__file__).resolve().parent)
@@ -42,6 +51,7 @@ def main():
     toolbar.addWidget(refresh)
     audio_toolbar = QToolBar("Audio local", window)
     audio_toolbar.setMovable(False)
+    window.addToolBarBreak()
     window.addToolBar(audio_toolbar)
     audio_toolbar.addWidget(QLabel("Micrófono: "))
     input_device = QComboBox()
@@ -54,6 +64,15 @@ def main():
     continuous = QCheckBox("Conversación continua")
     audio_toolbar.addWidget(continuous)
     continuous_on = threading.Event()
+    wake_on = threading.Event()
+    wake = QCheckBox("Esperar JARVIS")
+    audio_toolbar.addWidget(wake)
+    tools = QPushButton("Herramientas")
+    audio_toolbar.addWidget(tools)
+    neural = QCheckBox("Piper local")
+    audio_toolbar.addWidget(neural)
+    memory_enabled = QCheckBox("Usar notas")
+    audio_toolbar.addWidget(memory_enabled)
     mic = QPushButton("Hablar")
     toolbar.addWidget(mic)
     voice = QCheckBox("Voz activa")
@@ -67,7 +86,15 @@ def main():
     toolbar.addWidget(test_voice)
     update = QPushButton("Actualizar")
     toolbar.addWidget(update)
-    speech = {"enabled": True}
+    speech = {"enabled": True, "neural": False, "memory": False}
+    store = None
+    try:
+        store = LocalStore()
+    except Exception as exc:
+        hud.write_log("ERR: No se pudo preparar la memoria local: " + str(exc)[:180])
+    piper = {"voice": None}
+    neural.toggled.connect(lambda value: speech.update(neural=value))
+    memory_enabled.toggled.connect(lambda value: speech.update(memory=value))
     selected = {"model": chat.model, "input": None, "output": None}
     recognizer = {"engine": None}
     voice.toggled.connect(lambda value: speech.update(enabled=value))
@@ -76,10 +103,11 @@ def main():
     output_device.currentIndexChanged.connect(lambda _: selected.update(output=output_device.currentData()))
 
     def finish_ui():
-        continuous.blockSignals(True)
-        continuous.setChecked(False)
-        continuous.blockSignals(False)
-        for widget in (mic, model, reset, input_device, output_device, refresh, test_voice):
+        for check in (continuous, wake):
+            check.blockSignals(True)
+            check.setChecked(False)
+            check.blockSignals(False)
+        for widget in (mic, model, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled):
             widget.setEnabled(True)
     signals.finished.connect(finish_ui)
 
@@ -134,21 +162,56 @@ def main():
         signals.devices.emit(ins, outs)
 
     def lock_ui():
-        for widget in (mic, model, reset, input_device, output_device, refresh, test_voice):
+        for widget in (mic, model, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled):
             widget.setEnabled(False)
+    signals.busy_ui.connect(lock_ui)
+    signals.report.connect(hud.show_content)
     refresh.clicked.connect(lambda: threading.Thread(target=discover, daemon=True).start())
 
     def interrupt():
         continuous_on.clear()
+        wake_on.clear()
         cancelled.set()
         hud.write_log("SYS: Conversación detenida. El micrófono se cerrará; la petición en curso no se mostrará.")
     stop.clicked.connect(interrupt)
     hud.on_interrupt = interrupt
 
+    def speak_piper(text):
+        """Use a prepared local model; no network during speech."""
+        import sounddevice as sd
+        model_path = local_data_dir() / "voices" / "es_ES-davefx-medium.onnx"
+        if not model_path.is_file():
+            raise RuntimeError("Prepara la voz Piper desde Herramientas.")
+        if piper["voice"] is None:
+            from piper import PiperVoice
+            piper["voice"] = PiperVoice.load(str(model_path))
+        data = io.BytesIO()
+        with wave.open(data, "wb") as wav:
+            piper["voice"].synthesize_wav(text, wav)
+        data.seek(0)
+        with wave.open(data, "rb") as wav:
+            sample_rate = wav.getframerate()
+            samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(np.float32) / 32768
+        if cancelled.is_set() or stopping.is_set():
+            return
+        hud.set_state("SPEAKING")
+        # Neural voice uses the default Windows audio device.
+        with sd.OutputStream(samplerate=sample_rate, channels=1, dtype="float32") as output:
+            for i in range(0, len(samples), 1024):
+                if cancelled.is_set() or stopping.is_set():
+                    break
+                output.write(samples[i:i+1024].reshape(-1,1))
+
     def speak(text):
         # Windows SAPI is offline and uses installed system voices only.
         if not speech["enabled"] or cancelled.is_set() or stopping.is_set():
             return
+        if speech["neural"]:
+            try:
+                speak_piper(text)
+                return
+            except Exception as exc:
+                hud.write_log("ERR: Piper no disponible; usando Windows: " + str(exc)[:150])
         try:
             import pythoncom
             import win32com.client
@@ -222,22 +285,26 @@ def main():
             return ""
         return recognizer["engine"].transcribe(np.concatenate(frames)).strip()
 
-    def answer_turn(text):
+    def answer_turn(text, context="", images=None):
         if not text or cancelled.is_set() or stopping.is_set():
             return
         hud.set_state("THINKING")
-        answer = chat.ask(text)
+        if speech["memory"] and store:
+            notes = "\n".join(note for _, note in store.notes())[:1800]
+            context = (context + "\nNotas seleccionadas: " + notes).strip()
+        answer = chat.ask(text, context=context, images=images)
         if not cancelled.is_set() and not stopping.is_set():
             hud.write_log("JARVIS: " + answer)
             hud.show_content("Conversación local", answer)
             speak(answer)
 
-    def run(text=None, record=False, loop=False):
+    def run(text=None, record=False, loop=False, wait_wake=False):
         if not busy.acquire(blocking=False):
             hud.write_log("SYS: Hay una solicitud en curso.")
             return
         try:
-            if loop and not continuous_on.is_set():
+            signals.busy_ui.emit()
+            if loop and not continuous_on.is_set() and not wait_wake:
                 return
             current_model = selected["model"]
             if not current_model:
@@ -245,6 +312,19 @@ def main():
             if chat.model != current_model:
                 chat.reset()
                 chat.model = current_model
+            if wait_wake:
+                hud.write_log("SYS: Espera local activada. Di JARVIS para abrir el HUD. Puedes detenerla en cualquier momento.")
+                while wake_on.is_set() and not cancelled.is_set() and not stopping.is_set() and not hud.muted:
+                    phrase = capture_phrase()
+                    if re.search(r"\bjarvis\b", phrase, flags=re.IGNORECASE):
+                        wake_on.clear()
+                        continuous_on.set()
+                        signals.wake.emit()
+                        speak("¿En qué puedo ayudarle, señor?")
+                        loop = True
+                        break
+                if not continuous_on.is_set():
+                    return
             if record or loop:
                 hud.write_log("SYS: Micrófono activo únicamente durante la escucha. Interrumpir lo detiene.")
                 while not cancelled.is_set() and not stopping.is_set():
@@ -263,6 +343,7 @@ def main():
                 hud.write_log("ERR: " + str(exc)[:300])
         finally:
             continuous_on.clear()
+            wake_on.clear()
             hud.set_state("SLEEPING" if hud.muted else "LISTENING")
             busy.release()
             signals.finished.emit()
@@ -288,6 +369,38 @@ def main():
         continuous_on.set()
         lock_ui()
         threading.Thread(target=run, kwargs={"loop": True}, daemon=True).start()
+
+    def toggle_wake(enabled):
+        if not enabled:
+            interrupt()
+            return
+        if busy.locked() or hud.muted:
+            wake.blockSignals(True)
+            wake.setChecked(False)
+            wake.blockSignals(False)
+            return
+        if QMessageBox.question(window, "Escucha local",
+                "¿Activar el micrófono para reconocer JARVIS en este equipo? No se guardan grabaciones. Puedes detenerlo con Interrumpir.") != QMessageBox.StandardButton.Yes:
+            wake.blockSignals(True)
+            wake.setChecked(False)
+            wake.blockSignals(False)
+            return
+        cancelled.clear()
+        wake_on.set()
+        lock_ui()
+        threading.Thread(target=run, kwargs={"wait_wake": True}, daemon=True).start()
+
+    def wake_view():
+        wake.blockSignals(True)
+        wake.setChecked(False)
+        wake.blockSignals(False)
+        continuous.blockSignals(True)
+        continuous.setChecked(True)
+        continuous.blockSignals(False)
+        window.showFullScreen()
+        window.raise_()
+        window.activateWindow()
+    signals.wake.connect(wake_view)
 
     def text_turn(text):
         if busy.locked():
@@ -332,19 +445,190 @@ def main():
         except OSError as exc:
             QMessageBox.warning(window, "Actualizar", str(exc))
 
+    def extra(task):
+        if not busy.acquire(blocking=False):
+            hud.write_log("SYS: Hay una solicitud en curso.")
+            return
+        cancelled.clear()
+        lock_ui()
+        def work():
+            try:
+                if chat.model != selected["model"]:
+                    chat.reset()
+                    chat.model = selected["model"]
+                task()
+            except Exception as exc:
+                hud.write_log("ERR: " + str(exc)[:280])
+            finally:
+                hud.set_state("SLEEPING")
+                busy.release()
+                signals.finished.emit()
+        threading.Thread(target=work, daemon=True).start()
+
+    def need_store():
+        if store is None:
+            QMessageBox.warning(window, "Memoria", "Almacenamiento protegido no disponible.")
+        return store is not None
+
+    def remember():
+        if not need_store():
+            return
+        note, ok = QInputDialog.getMultiLineText(window, "Memoria privada", "Nota que deseas guardar:")
+        if ok and note.strip():
+            extra(lambda: hud.write_log("SYS: Nota guardada · " + store.remember(note)))
+
+    def list_notes():
+        if not need_store():
+            return
+        extra(lambda: signals.report.emit("Memoria local", "\n\n".join(f"{i}: {n}" for i,n in store.notes()) or "Sin notas."))
+
+    def forget():
+        if not need_store():
+            return
+        ident, ok = QInputDialog.getText(window, "Borrar nota", "Identificador mostrado en Memoria:")
+        if ok and ident.strip():
+            extra(lambda: hud.write_log("SYS: Nota eliminada." if store.forget(ident.strip()) else "SYS: No se encontró esa nota."))
+
+    def schedule():
+        if not need_store():
+            return
+        text, ok = QInputDialog.getText(window, "Recordatorio", "Texto del aviso:")
+        if not ok or not text.strip():
+            return
+        minutes, ok = QInputDialog.getInt(window, "Recordatorio", "Minutos hasta el aviso:", 15, 1, 10080)
+        if ok:
+            extra(lambda: hud.write_log("SYS: Recordatorio creado · " + store.schedule(text,minutes)))
+
+    def list_reminders():
+        if not need_store():
+            return
+        extra(lambda: signals.report.emit("Recordatorios", "\n".join(f"{i} · {time.strftime('%d/%m %H:%M',time.localtime(d))} · {n}" for i,d,n in store.reminders()) or "Sin recordatorios pendientes."))
+
+    def cancel_reminder():
+        if not need_store():
+            return
+        ident, ok = QInputDialog.getText(window, "Cancelar recordatorio", "Identificador:")
+        if ok and ident.strip():
+            extra(lambda: hud.write_log("SYS: Recordatorio cancelado." if store.cancel(ident.strip()) else "SYS: No encontrado."))
+
+    def tick_reminders():
+        if store is None or busy.locked():
+            return
+        try:
+            for _, message in store.due():
+                hud.write_log("SYS: RECORDATORIO · " + message)
+                hud.show_content("Recordatorio", message)
+                QMessageBox.information(window,"Recordatorio de JARVIS",message)
+        except Exception as exc:
+            hud.write_log("ERR: Recordatorios: " + str(exc)[:100])
+            reminders_timer.stop()
+    reminders_timer = QTimer(window)
+    reminders_timer.timeout.connect(tick_reminders)
+    reminders_timer.start(15000)
+
+    def research_topic():
+        query, ok = QInputDialog.getText(window, "Investigar", "Consulta pública en Wikipedia (se enviará solo esta consulta):")
+        if ok and query.strip():
+            def work():
+                sources = research(query)
+                if not sources:
+                    hud.write_log("SYS: No se encontraron referencias.")
+                    return
+                signals.report.emit("Fuentes consultadas", sources)
+                answer_turn("Resume estas referencias sobre " + query + ". Identifica las limitaciones y no inventes otras fuentes.", sources)
+                if not cancelled.is_set():
+                    hud.write_log("SYS: Referencias:\n"+sources)
+            extra(work)
+
+    def document():
+        filename, _ = QFileDialog.getOpenFileName(window,"Seleccionar documento","","Texto (*.txt *.md *.csv *.json *.log)")
+        if not filename:
+            return
+        question, ok = QInputDialog.getText(window,"Analizar documento","Pregunta:",text="Resume el documento.")
+        if ok and question.strip():
+            extra(lambda: answer_turn(question, read_document(filename)))
+
+    def analyze_image():
+        filename, _ = QFileDialog.getOpenFileName(window,"Seleccionar imagen","","Imágenes (*.png *.jpg *.jpeg *.webp)")
+        if not filename:
+            return
+        question, ok = QInputDialog.getText(window,"Analizar imagen","Pregunta:",text="Describe lo que se ve.")
+        if not ok:
+            return
+        def work():
+            if not vision_available(chat.model):
+                raise RuntimeError("El modelo seleccionado no declara capacidad de visión.")
+            from PIL import Image
+            with Image.open(filename) as image:
+                image.thumbnail((1280,1280))
+                buf = io.BytesIO()
+                image.convert("RGB").save(buf, format="JPEG", quality=85)
+            answer_turn(question, images=[base64.b64encode(buf.getvalue()).decode("ascii")])
+        extra(work)
+
+    def screenshot():
+        if QMessageBox.question(window,"Captura local","¿Capturar ahora tu pantalla visible para analizarla con el modelo local? No se guardará la imagen.") != QMessageBox.StandardButton.Yes:
+            return
+        question, ok = QInputDialog.getText(window,"Analizar pantalla","Pregunta:",text="Describe la pantalla.")
+        if not ok:
+            return
+        screen = hud._app.primaryScreen()
+        pix = screen.grabWindow(0)
+        from PyQt6.QtCore import QBuffer, QIODevice
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        if not pix.save(buf,"JPG"):
+            QMessageBox.warning(window,"Captura","No se pudo capturar la pantalla.")
+            return
+        encoded = base64.b64encode(bytes(buf.data())).decode("ascii")
+        def work():
+            if not vision_available(chat.model):
+                raise RuntimeError("Selecciona un modelo local con visión.")
+            answer_turn(question, images=[encoded])
+        extra(work)
+
+    def prepare_piper():
+        if QMessageBox.question(window, "Preparar voz neuronal", "¿Instalar Piper en el entorno de JARVIS y descargar una voz española local? Necesita Internet una sola vez. No utiliza una API de pago.") != QMessageBox.StandardButton.Yes:
+            return
+        def work():
+            folder = local_data_dir() / "voices"
+            folder.mkdir(parents=True,exist_ok=True)
+            python = Path(sys.executable).with_name("python.exe")
+            if not python.is_file():
+                raise RuntimeError("No se encontró Python en el entorno de JARVIS.")
+            kwargs = {"creationflags":getattr(subprocess,"CREATE_NO_WINDOW",0), "timeout":600}
+            with (local_data_dir()/"piper-install.log").open("a",encoding="utf-8") as log:
+                subprocess.run([str(python),"-m","pip","install","piper-tts"],stdout=log,stderr=subprocess.STDOUT,check=True,**kwargs)
+                subprocess.run([str(python),"-m","piper.download_voices","es_ES-davefx-medium","--data-dir",str(folder)],stdout=log,stderr=subprocess.STDOUT,check=True,**kwargs)
+            if not (folder/"es_ES-davefx-medium.onnx").is_file():
+                raise RuntimeError("No se encontró el modelo descargado; consulta piper-install.log.")
+            hud.write_log("SYS: Voz Piper preparada. Marca Piper local y pulsa Probar voz.")
+        extra(work)
+
+    menu = QMenu(tools)
+    for label, fn in [
+        ("Guardar nota privada",remember), ("Ver notas",list_notes), ("Eliminar nota",forget),
+        ("Crear recordatorio",schedule), ("Ver recordatorios",list_reminders), ("Cancelar recordatorio",cancel_reminder),
+        ("Investigar en Wikipedia",research_topic), ("Analizar documento de texto",document),
+        ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
+        ("Preparar voz Piper",prepare_piper)]:
+        menu.addAction(label,fn)
+    tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)
     update.clicked.connect(update_app)
     mic.clicked.connect(record)
     continuous.toggled.connect(toggle_continuous)
+    wake.toggled.connect(toggle_wake)
     reset.clicked.connect(clear)
     hud.on_text_command = text_turn
     hud._app.aboutToQuit.connect(stopping.set)
     hud._app.aboutToQuit.connect(cancelled.set)
     hud._app.aboutToQuit.connect(continuous_on.clear)
+    hud._app.aboutToQuit.connect(wake_on.clear)
     threading.Thread(target=discover, daemon=True).start()
     threading.Thread(target=discover_audio, daemon=True).start()
     hud.write_log("SYS: Voz activa. Prueba el sonido o activa conversación continua. La escucha no se inicia sola.")
-    hud.set_state("LISTENING")
+    hud.set_state("SLEEPING")
     hud.root.mainloop()
 
 if __name__ == "__main__":
