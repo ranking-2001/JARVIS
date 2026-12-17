@@ -193,6 +193,8 @@ class LocalStore:
             if "repeat_seconds" not in {row[1] for row in db.execute("PRAGMA table_info(reminders)")}:
                 db.execute("ALTER TABLE reminders ADD COLUMN repeat_seconds INTEGER NOT NULL DEFAULT 0")
             db.execute("CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, created REAL NOT NULL, title BLOB NOT NULL, body BLOB NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS research_jobs (id TEXT PRIMARY KEY, created REAL NOT NULL, topic BLOB NOT NULL, sources BLOB, status TEXT NOT NULL, report_id TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS note_vectors (id TEXT NOT NULL, model TEXT NOT NULL, vector BLOB NOT NULL, PRIMARY KEY(id,model))")
     @staticmethod
     def _protect(text):
         import win32crypt
@@ -222,18 +224,81 @@ class LocalStore:
             return [(i, self.reveal(b)) for i,b in db.execute("SELECT id,body FROM notes ORDER BY rowid DESC LIMIT 100")]
     def forget(self, ident):
         with self.connect() as db:
+            db.execute("DELETE FROM note_vectors WHERE id=?",(ident,))
             return db.execute("DELETE FROM notes WHERE id=?", (ident,)).rowcount > 0
     def edit_note(self, ident, text):
         text = text.strip()
         if not text or len(text)>2000:
             raise ValueError("Nota inválida.")
         with self.connect() as db:
+            db.execute("DELETE FROM note_vectors WHERE id=?",(ident,))
             return db.execute("UPDATE notes SET body=? WHERE id=?", (self.protect(text),ident)).rowcount>0
 
     def relevant_notes(self, query, limit=1800):
         words=terms(query)
         ranked=sorted(self.notes(),key=lambda item:len(words & terms(item[1])),reverse=True)
         return "\n".join(note for _,note in ranked if words & terms(note))[:limit]
+
+    def semantic_notes(self, query, model, embed=None, limit=1800):
+        embed=embed or local_embeddings
+        candidates=self.notes()[:20]
+        if not candidates or not query.strip():
+            return ""
+        q=embed(model,[query])[0]
+        ranked=[]
+        for ident,note in candidates:
+            with self.connect() as db:
+                row=db.execute("SELECT vector FROM note_vectors WHERE id=? AND model=?",(ident,model)).fetchone()
+            if row:
+                v=json.loads(self.reveal(row[0]))
+            else:
+                v=embed(model,[note])[0]
+                with self.connect() as db:
+                    db.execute("INSERT OR REPLACE INTO note_vectors VALUES (?,?,?)",(ident,model,self.protect(json.dumps(v))))
+            score=cosine(q,v)
+            if score>0.15:
+                ranked.append((score,note))
+        return "\n".join(note for _,note in sorted(ranked,reverse=True)[:4])[:limit]
+
+    def queue_research(self, topic):
+        topic=topic.strip()
+        if not topic or len(topic)>180:
+            raise ValueError("Tema de investigación inválido.")
+        ident=uuid.uuid4().hex[:12]
+        with self.connect() as db:
+            db.execute("INSERT INTO research_jobs VALUES (?,?,?,NULL,'queued',NULL)",(ident,time.time(),self.protect(topic)))
+        return ident
+
+    def jobs(self):
+        with self.connect() as db:
+            return [(i,self.reveal(t),s,r) for i,t,s,r in db.execute("SELECT id,topic,status,report_id FROM research_jobs ORDER BY created DESC LIMIT 50")]
+
+    def next_job(self):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row=db.execute("SELECT id,topic,sources FROM research_jobs WHERE status IN ('queued','ready') ORDER BY created LIMIT 1").fetchone()
+            if not row:
+                return None
+            ident,topic,sources=row
+            db.execute("UPDATE research_jobs SET status='running' WHERE id=?",(ident,))
+            return ident,self.reveal(topic),self.reveal(sources) if sources else ""
+
+    def checkpoint_job(self, ident, sources):
+        with self.connect() as db:
+            return db.execute("UPDATE research_jobs SET sources=? WHERE id=? AND status='running'",(self.protect(sources[:6000]),ident)).rowcount>0
+
+    def finish_job(self, ident, report_id=None, retry=False):
+        status="done" if report_id else ("ready" if retry else "failed")
+        with self.connect() as db:
+            return db.execute("UPDATE research_jobs SET status=?,report_id=? WHERE id=? AND status='running'",(status,report_id,ident)).rowcount>0
+
+    def cancel_job(self, ident):
+        with self.connect() as db:
+            return db.execute("UPDATE research_jobs SET status='cancelled' WHERE id=? AND status IN ('queued','ready')",(ident,)).rowcount>0
+
+    def recover_jobs(self):
+        with self.connect() as db:
+            db.execute("UPDATE research_jobs SET status='ready' WHERE status='running'")
 
     def save_report(self, title, body):
         if not title.strip() or not body.strip():
@@ -474,3 +539,29 @@ SKILLS = {
     "Redacción": "Redacta en español natural, preservando los hechos aportados.",
     "Productividad": "Organiza una lista de tareas realizable y priorizada.",
 }
+
+
+def cosine(a,b):
+    if len(a)!=len(b) or not a:
+        return 0.0
+    dot=sum(x*y for x,y in zip(a,b))
+    norm=math.sqrt(sum(x*x for x in a)*sum(y*y for y in b))
+    return dot/norm if norm else 0.0
+
+def local_embeddings(model, texts):
+    if model.endswith("-cloud") or ":cloud" in model or len(texts)>20:
+        raise ValueError("Usa un modelo de embeddings instalado localmente.")
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs): return None
+    req=urllib.request.Request("http://127.0.0.1:11434/api/embed",
+        data=json.dumps({"model":model,"input":texts,"keep_alive":"30s"}).encode(),
+        headers={"Content-Type":"application/json"})
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+    with opener.open(req,timeout=60) as response:
+        raw=response.read(2*1024*1024+1)
+    if len(raw)>2*1024*1024:
+        raise RuntimeError("Respuesta de embeddings demasiado grande.")
+    vectors=json.loads(raw).get("embeddings",[])
+    if len(vectors)!=len(texts) or any(not v or len(v)>4096 or any(not isinstance(x,(int,float)) or not math.isfinite(x) for x in v) for v in vectors):
+        raise RuntimeError("El modelo no devolvió embeddings válidos.")
+    return vectors

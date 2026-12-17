@@ -159,5 +159,27 @@ class ToolSafetyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.set("shell",True)
 
+class ResearchAndVectorTests(unittest.TestCase):
+    def test_job_checkpoint_and_resume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store=LocalStore(Path(tmp)/"data.db",lambda s:s.encode(),lambda b:b.decode())
+            ident=store.queue_research("Historia")
+            self.assertEqual(store.next_job(),(ident,"Historia",""))
+            self.assertTrue(store.checkpoint_job(ident,"fuentes"))
+            store.recover_jobs()
+            self.assertEqual(store.next_job(),(ident,"Historia","fuentes"))
+            self.assertTrue(store.finish_job(ident,"report1"))
+            self.assertEqual(store.jobs()[0][2],"done")
+    def test_vector_retrieval_and_invalidation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store=LocalStore(Path(tmp)/"data.db",lambda s:s.encode(),lambda b:b.decode())
+            ident=store.remember("filosofia")
+            store.remember("futbol")
+            def embed(model,texts):
+                return [[1.,0.] if "filosofia" in t else [0.,1.] for t in texts]
+            self.assertEqual(store.semantic_notes("filosofia","local",embed),"filosofia")
+            store.edit_note(ident,"arte")
+            self.assertEqual(store.semantic_notes("filosofia","local",embed),"")
+
 if __name__ == "__main__":
     unittest.main()

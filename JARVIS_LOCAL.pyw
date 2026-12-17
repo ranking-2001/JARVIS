@@ -90,10 +90,12 @@ def main():
     toolbar.addWidget(test_voice)
     update = QPushButton("Actualizar")
     toolbar.addWidget(update)
-    speech = {"enabled": True, "neural": False, "memory": False}
+    speech = {"enabled": True, "neural": False, "memory": False, "embedding": ""}
+    research_enabled={"on":False}
     store = None
     try:
         store = LocalStore()
+        store.recover_jobs()
     except Exception as exc:
         hud.write_log("ERR: No se pudo preparar la memoria local: " + str(exc)[:180])
     piper = {"voice": None}
@@ -309,6 +311,11 @@ def main():
             text = SKILLS[skill["name"]] + "\nPetición: " + text
         if speech["memory"] and store:
             notes = store.relevant_notes(text)
+            if speech["embedding"] and not game["on"]:
+                try:
+                    notes=store.semantic_notes(text,speech["embedding"]) or notes
+                except Exception as exc:
+                    hud.write_log("SYS: Memoria semántica no disponible; usando búsqueda textual: "+str(exc)[:100])
             context = (context + "\nNotas seleccionadas: " + notes).strip()
         last_update=[0.0]
         def progress(partial):
@@ -852,6 +859,81 @@ def main():
             sent=webbrowser.open("https://www.google.com/search?"+urlencode({"q":query[:200]}))
             hud.write_log("SYS: Solicitud al navegador enviada." if sent else "SYS: No se pudo abrir el navegador.")
 
+    def choose_embedding():
+        name,ok=QInputDialog.getText(window,"Memoria vectorial","Modelo de embeddings de Ollama ya instalado (vacío = búsqueda textual):",text=speech["embedding"])
+        if ok:
+            name=name.strip()
+            if name.endswith("-cloud") or ":cloud" in name:
+                QMessageBox.warning(window,"Memoria","Solo se admiten modelos locales.")
+                return
+            speech["embedding"]=name
+            hud.write_log("SYS: Memoria vectorial "+("configurada; requiere activar Usar notas." if name else "desactivada."))
+
+    def queue_agent():
+        if not need_store() or not allow("web","Investigar temas públicos en Wikipedia."):
+            return
+        topic,ok=QInputDialog.getText(window,"Tarea de investigación","Tema público (se guardará localmente y se consultará al activar la cola):")
+        if ok and topic.strip():
+            extra(lambda: hud.write_log("SYS: Tarea guardada · "+store.queue_research(topic)))
+
+    def toggle_jobs():
+        if research_enabled["on"]:
+            research_enabled["on"]=False
+            hud.write_log("SYS: Cola pausada. Los trabajos pendientes se conservan.")
+            return
+        if not need_store() or not allow("web","Consultar temas de investigación previamente seleccionados."):
+            return
+        if QMessageBox.question(window,"Cola de investigación","¿Procesar las tareas guardadas cuando JARVIS esté libre? Solo se consultan temas que hayas añadido.")==QMessageBox.StandardButton.Yes:
+            research_enabled["on"]=True
+            hud.write_log("SYS: Cola de investigación activa mientras este HUD esté abierto.")
+
+    def list_jobs():
+        if not need_store():
+            return
+        extra(lambda: signals.report.emit("Tareas de investigación","\n".join(f"{i} · {s} · {t} · {r or ''}" for i,t,s,r in store.jobs()) or "Sin tareas."))
+
+    def cancel_job():
+        if not need_store():
+            return
+        ident,ok=QInputDialog.getText(window,"Cancelar tarea pendiente","Identificador:")
+        if ok and ident.strip():
+            extra(lambda: hud.write_log("SYS: Tarea cancelada." if store.cancel_job(ident.strip()) else "SYS: No está pendiente."))
+
+    def tick_jobs():
+        if not research_enabled["on"] or not store or busy.locked() or not permissions.has("web"):
+            return
+        if not any(s in ("queued","ready") for _,_,s,_ in store.jobs()):
+            return
+        def work():
+            item=store.next_job()
+            if not item:
+                return
+            ident,topic,sources=item
+            try:
+                if not sources:
+                    sources=research(topic)
+                    if not sources:
+                        raise RuntimeError("No se encontraron fuentes.")
+                    store.checkpoint_job(ident,sources)
+                if cancelled.is_set():
+                    store.finish_job(ident,retry=True)
+                    return
+                result=chat.ask("Escribe un informe en español sobre "+topic+" usando solo estas referencias. Distingue hechos y limitaciones, no inventes citas.",context=sources,cancelled=cancelled.is_set)
+                if cancelled.is_set():
+                    store.finish_job(ident,retry=True)
+                    return
+                report=store.save_report(topic,result+"\n\nFuentes:\n"+sources)
+                store.finish_job(ident,report)
+                hud.write_log("SYS: Tarea terminada · informe "+report)
+                signals.report.emit("Informe de investigación",result)
+            except Exception:
+                store.finish_job(ident,retry=cancelled.is_set())
+                raise
+        extra(work)
+    job_timer=QTimer(window)
+    job_timer.timeout.connect(tick_jobs)
+    job_timer.start(10000)
+
     def prepare_piper():
         if QMessageBox.question(window, "Preparar voz neuronal", "¿Instalar Piper en el entorno de JARVIS y descargar una voz española local? Necesita Internet una sola vez. No utiliza una API de pago.") != QMessageBox.StandardButton.Yes:
             return
@@ -878,7 +960,7 @@ def main():
         ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot),
         ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera),
         ("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app),
-        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Buscar en navegador",browser_search), ("Preparar voz Piper",prepare_piper)]:
+        ("Agente de investigación",research_agent), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report), ("Recomendar modelo local",recommend_model), ("Centro de permisos",permissions_panel), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy), ("Modos especializados",select_skill), ("Buscar en navegador",browser_search), ("Configurar memoria vectorial",choose_embedding), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Preparar voz Piper",prepare_piper)]:
         menu.addAction(label,fn)
     tools.setMenu(menu)
     test_voice.clicked.connect(voice_demo)
