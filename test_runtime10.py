@@ -45,3 +45,24 @@ class Audio(unittest.TestCase):
         import numpy as np
         from core.runtime10 import speech_positions
         self.assertEqual(speech_positions(np.array([1.,1.,0.,0.,1.,1.]),2),[0,None,.5])
+
+class Integration(unittest.TestCase):
+    def test_explicit(self):
+        from core.local_chat import parse_user_action,action_description
+        cmd=parse_user_action('Recuérdame de lunes a viernes a las 10:15 estudiar')
+        self.assertEqual(cmd['weekdays'],list(range(5)))
+        self.assertIn('viernes',action_description(cmd))
+        self.assertEqual(parse_user_action('sube el volumen')['operation'],'volume_up')
+        self.assertEqual(parse_user_action('minimiza vs code')['kind'],'window')
+    def test_preferences(self):
+        from core.local_chat import LocalStore
+        fake=Mock()
+        fake.notes.return_value=[('1','Corrección idioma: español'),('2','Preferencia idioma: inglés')]
+        text=LocalStore.with_preferences(fake,'Preferencia idioma: inglés\nEstudiar')
+        self.assertIn('español',text)
+        self.assertNotIn('inglés',text)
+    def test_repeated_evidence(self):
+        from core.local_chat import evidence_report
+        sources=[dict(id=i,title='Texto',url='https://example.org',text='uno dos tres cuatro') for i in [1,2]]
+        report=evidence_report('tema',sources,[dict(claim='cuatro',quote='uno dos tres cuatro',source=1)])
+        self.assertIn('Cita repetida',report)

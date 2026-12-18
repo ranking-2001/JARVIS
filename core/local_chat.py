@@ -325,6 +325,17 @@ class LocalStore:
         ranked=sorted(self.notes(),key=lambda item:len(words & terms(item[1])),reverse=True)
         return "\n".join(note for _,note in ranked if words & terms(note))[:limit]
 
+    def with_preferences(self,notes,limit=1800):
+        newest={}
+        for _,note in self.notes():
+            match=re.fullmatch(r"(?:preferencia|corrección) ([\w -]{1,35}): (.{1,180})",note,re.I)
+            if match:
+                newest.setdefault(match[1].casefold(),note)
+        if not newest:
+            return notes[:limit]
+        other=[n for n in notes.splitlines() if not re.match(r"(preferencia|corrección) ",n,re.I)]
+        return "\n".join(list(newest.values())[:4]+other)[:limit]
+
     def add_extension(self, name, instruction):
         name,instruction=validate_extension({"name":name,"instruction":instruction})
         if name in SKILLS or name=="Normal":
@@ -931,12 +942,64 @@ class MobilePairing:
 
 MOBILE_PAGE="""<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>JARVIS · Conexión local</title>
 <style>body{background:#0b1019;color:#edf5ff;font:16px system-ui;margin:0;padding:24px;max-width:640px;margin:auto}h1{color:#68e0ee}input,textarea,button{box-sizing:border-box;width:100%;margin:8px 0;padding:13px;border-radius:8px;border:1px solid #293a50;font:inherit;background:#131d2b;color:#edf5ff}button{background:#68e0ee;color:#071923;font-weight:bold}pre{white-space:pre-wrap;word-break:break-word;background:#131d2b;padding:16px;border-radius:8px}small{color:#9bacc2}</style>
-<h1>J.A.R.V.I.S.</h1><p>Conversación local por texto. Cada solicitud necesita aprobación en el ordenador.</p><label>Clave temporal<input id="key" type="password" autocomplete="off"></label><label>Mensaje<textarea id="msg" maxlength="1000" rows="4"></textarea></label><button id="send">Solicitar respuesta</button><button id="refresh">Consultar estado</button><pre id="result">Sesión temporal. Sin cámara, archivos ni memoria del PC.</pre><small>Cierra la sesión desde el ordenador cuando acabes.</small>
+<h1>J.A.R.V.I.S. · 10</h1><p id="connection" role="status">Sin conexión verificada</p><p>Conversación local por texto. Cada solicitud necesita aprobación en el ordenador.</p><label>Clave temporal<input id="key" type="password" autocomplete="off"></label><label>Mensaje<textarea id="msg" maxlength="1000" rows="4"></textarea></label><button id="send">Solicitar respuesta</button><button id="refresh">Consultar estado</button><button id="leave">Desvincular sesión</button><pre aria-live="polite" id="result">Sesión temporal. Sin cámara, archivos ni memoria del PC.</pre><small>Cierra la sesión desde el ordenador cuando acabes.</small>
 <script src="/app.js"></script></html>"""
-MOBILE_JS="""const q=id=>document.getElementById(id);let timer;
-async function request(path,body){const headers={Authorization:'Bearer '+q('key').value};let options={headers,cache:'no-store'};if(body){options.method='POST';headers['Content-Type']='application/json';options.body=JSON.stringify(body)}const r=await fetch(path,options);if(!r.ok)throw Error('Conexión no autorizada, ocupada o caducada.');return r.json()}
-async function status(){try{const x=await request('/status');q('result').textContent=x.reply||({idle:'Preparado',pending:'Esperando aprobación en el PC',running:'Procesando en el PC',expired:'Sesión caducada',done:'Terminado'}[x.state]||x.state);if(x.state==='pending'||x.state==='running'){clearTimeout(timer);timer=setTimeout(status,2000)}}catch(e){q('result').textContent=e.message}}
-q('refresh').onclick=status;q('send').onclick=async()=>{try{await request('/message',{text:q('msg').value});q('msg').value='';status()}catch(e){q('result').textContent=e.message}};"""
+MOBILE_JS="""const q=id=>document.getElementById(id);
+let timer,revision=0,delay=2000;
+function reset(){
+  revision++;clearTimeout(timer);q('result').textContent='';
+  q('connection').textContent='Sin conexión verificada';q('send').disabled=false
+}
+async function request(path,body){
+  const options={headers:{Authorization:'Bearer '+q('key').value},cache:'no-store',
+                 redirect:'error',signal:AbortSignal.timeout(10000)};
+  if(body){options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify(body)}
+  const response=await fetch(path,options);
+  if(!response.ok)throw Error(response.status===401?'Clave inválida o sesión caducada':'Revisa el mensaje o espera a que el PC esté libre');
+  return response.json()
+}
+async function refresh(){
+  clearTimeout(timer);
+  if(document.hidden||!q('key').value)return;
+  const id=++revision;
+  try{
+    const x=await request('/status');
+    if(id!==revision)return;
+    const busy=['pending','running'].includes(x.state);
+    q('connection').textContent='TLS · '+({idle:'Preparado',pending:'Esperando aprobación',running:'Procesando',done:'Terminado',expired:'Caducado'}[x.state]);
+    q('result').textContent=x.reply||'';
+    q('send').disabled=busy;delay=2000;
+    timer=setTimeout(refresh,busy?2000:30000)
+  }catch(e){
+    if(id!==revision)return;
+    q('result').textContent='';
+    if(e.name==='Error'){q('connection').textContent=e.message;return}
+    q('connection').textContent='Sin respuesta · reintentando';
+    timer=setTimeout(refresh,delay);delay=Math.min(30000,2*delay)
+  }
+}
+q('key').oninput=reset;
+q('refresh').onclick=refresh;
+q('send').onclick=async()=>{
+  clearTimeout(timer);
+  const id=++revision,text=q('msg').value;
+  q('send').disabled=true;
+  try{
+    await request('/message',{text});
+    if(id!==revision)return;
+    if(q('msg').value===text)q('msg').value='';
+    refresh()
+  }catch(e){if(id===revision){q('send').disabled=false;q('connection').textContent='Consulta el estado antes de reenviar. '+e.message}}
+};
+q('leave').onclick=async()=>{
+  reset();
+  try{await request('/disconnect',{});q('connection').textContent='Sesión cerrada'}
+  catch{q('connection').textContent='Confirma el cierre desde el PC'}
+  q('key').value='';q('msg').value=''
+};
+document.addEventListener('visibilitychange',refresh);
+window.addEventListener('online',refresh);
+window.addEventListener('pagehide',()=>{reset();q('key').value='';q('msg').value=''});"""
 
 def validate_lan_address(value):
     import ipaddress
@@ -989,6 +1052,9 @@ def start_mobile_server(address,cert,key,pairing,port=8765):
                 return self.respond(200,pairing.status())
             return self.respond(401,{"error":"No autorizado"})
         def do_POST(self):
+            if self.path=="/disconnect" and self.auth():
+                pairing.close()
+                return self.respond(200,{"ok":True})
             if self.path!="/message" or not self.auth():
                 return self.respond(401,{"error":"No autorizado"})
             try:
@@ -1060,6 +1126,12 @@ def parse_user_action(text):
     text=normalize_direct_request(text)
     if not text or len(text)>2100:
         return None
+    routine=re.fullmatch(r"recu[eé]rdame (cada d[ií]a|de lunes a viernes|los fines de semana) a las (\d{1,2}):(\d{2})\s+(.{1,500})",text,re.I)
+    if routine:
+        hour,minute=map(int,routine.group(2,3))
+        if hour>23 or minute>59 or not routine[4].strip():return None
+        days={"de lunes a viernes":list(range(5)),"los fines de semana":[5,6]}.get(routine[1].casefold(),list(range(7)))
+        return dict(kind="weekly",weekdays=days,hour=hour,minute=minute,text=routine[4].strip())
     weekly=re.fullmatch(r"recu[eé]rdame (?:todos los|cada) (lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?) a las (\d{1,2}):(\d{2})\s+(.{1,500})",text,flags=re.IGNORECASE)
     if weekly:
         day=unicodedata.normalize("NFKD",weekly.group(1).lower()).encode("ascii","ignore").decode()
@@ -1475,6 +1547,11 @@ def evidence_report(topic,sources,findings):
         body.append("No se pudieron validar citas propuestas por el modelo. Consulta las referencias.")
     for item in findings:
         body.append(f"- {item['claim']} [{item['source']}]\n  Cita comprobada: «{item['quote']}»")
+    for item in findings:
+        quote=" ".join(item["quote"].casefold().split())
+        repeated=[str(s["id"]) for s in sources if quote in " ".join(s["text"].casefold().split())]
+        if len(repeated)>1:
+            body.append("Cita repetida en "+", ".join(repeated)+". No cuenta como corroboración independiente.")
     body.append("Fuentes consultadas:")
     for source in sources:
         body.append(f"[{source['id']}] {source['title']} — {source['url']}")
@@ -1537,7 +1614,7 @@ def specialist_step(job,ask,cancelled=lambda:False):
             "ROL ESPECIALISTA: resuelve los entregables con el plan como referencia, sin ejecutar acciones externas.",
             "ROL REVISOR: comprueba cada criterio, señala errores y devuelve una respuesta final corregida. No afirmes haber verificado datos externos."
         )
-    context="\n\n".join(f"{SPECIALIST_PHASES[i]}:\n{v[:2400]}" for i,v in enumerate(job["outputs"]))
+    context="\n\n".join(f"{SPECIALIST_PHASES[i]}:\n{(v if len(v)<=2400 else v[:1500]+" […] "+v[-850:])}" for i,v in enumerate(job["outputs"]))
     prompt= f"Perfil: {SPECIALISTS[job['profile']]}\nFase: {SPECIALIST_PHASES[phase]}. {instructions[phase]}\nPetición: {job['task']}"
     answer=ask(prompt,context)
     if cancelled(): raise RuntimeError("Tarea interrumpida.")
@@ -1685,7 +1762,7 @@ SAFE_APPS={"Calculadora":"System32/calc.exe","Bloc de notas":"System32/notepad.e
 APP_ALIASES={"calculadora":"Calculadora","calculator":"Calculadora","bloc de notas":"Bloc de notas",
              "notepad":"Bloc de notas","explorador":"Explorador","explorador de archivos":"Explorador",
              "paint":"Paint","mapa de caracteres":"Mapa de caracteres"}
-WINDOW_TARGETS={"calculadora":("calculatorapp.exe","calc.exe","calculator.exe"),
+WINDOW_TARGETS={"visual studio code":("code.exe",),"vs code":("code.exe",),"github desktop":("githubdesktop.exe",),"calculadora":("calculatorapp.exe","calc.exe","calculator.exe"),
                 "bloc de notas":("notepad.exe",),"explorador":("explorer.exe",),
                 "paint":("mspaint.exe","paintapp.exe"),"spotify":("spotify.exe",),
                 "vlc":("vlc.exe",),"word":("winword.exe",),"excel":("excel.exe",),
@@ -1697,10 +1774,10 @@ WINDOW_LABELS={"minimize":"Minimizar","maximize":"Maximizar","restore":"Restaura
                "focus":"Traer al frente","left":"Mitad izquierda","right":"Mitad derecha"}
 MODE_ALIASES={"normal":"Normal","estudio":"Estudio","programacion":"Programación",
               "redaccion":"Redacción","productividad":"Productividad"}
-MEDIA_KEYS={"play_pause":0xB3,"next":0xB0,"previous":0xB1,"stop":0xB2}
-MEDIA_LABELS={"play_pause":"Reproducir/pausar","next":"Siguiente pista",
+MEDIA_KEYS={"mute":0xAD,"volume_up":0xAF,"volume_down":0xAE,"play_pause":0xB3,"next":0xB0,"previous":0xB1,"stop":0xB2}
+MEDIA_LABELS={"mute":"Alternar silencio","volume_up":"Subir volumen","volume_down":"Bajar volumen","play_pause":"Reproducir/pausar","next":"Siguiente pista",
               "previous":"Pista anterior","stop":"Detener reproducción"}
-MEDIA_PHRASES={"pausa la musica":"play_pause","pausa la reproduccion":"play_pause",
+MEDIA_PHRASES={"sube el volumen":"volume_up","baja el volumen":"volume_down","alterna el silencio":"mute","pausa la musica":"play_pause","pausa la reproduccion":"play_pause",
                "reanuda la musica":"play_pause","reproduce o pausa":"play_pause",
                "siguiente cancion":"next","siguiente pista":"next",
                "cancion anterior":"previous","pista anterior":"previous",

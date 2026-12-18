@@ -537,6 +537,7 @@ def main():
                     notes=store.semantic_notes(text,speech["embedding"]) or notes
                 except Exception as exc:
                     hud.write_log("SYS: Memoria semántica no disponible; usando búsqueda textual: "+str(exc)[:100])
+            notes=store.with_preferences(notes)
             context = (context + "\nNotas seleccionadas: " + notes).strip()
         last_update=[0.0]
         progressive=speech["stream"] and speech["enabled"] and not barge["enabled"]
@@ -862,7 +863,7 @@ def main():
     signals.standby.connect(standby_view)
 
     def wake_view():
-        window.setWindowTitle("JARVIS 9.0 · conversación activa")
+        window.setWindowTitle("JARVIS 10.0 · conversación activa")
         wake.blockSignals(True)
         wake.setChecked(False)
         wake.blockSignals(False)
@@ -1094,6 +1095,12 @@ def main():
         if pix.isNull():
             QMessageBox.warning(window,"Captura","No se pudo capturar el monitor.")
             return
+        region,ok=QInputDialog.getItem(window,"Área de análisis","Limitar la imagen antes de enviarla al modelo:",["Completa","Izquierda","Derecha","Superior","Inferior"],0,False)
+        if not ok:return
+        w,h=pix.width(),pix.height()
+        bounds={"Izquierda":(0,0,w//2,h),"Derecha":(w//2,0,w-w//2,h),
+                "Superior":(0,0,w,h//2),"Inferior":(0,h//2,w,h-h//2)}
+        if region in bounds:pix=pix.copy(*bounds[region])
         preview=QDialog(window)
         preview.setWindowTitle("Revisar imagen antes de analizar")
         layout=QVBoxLayout(preview)
@@ -1364,7 +1371,10 @@ def main():
         query,ok=QInputDialog.getText(window,"Buscar en navegador","Consulta pública:")
         if ok and query.strip():
             from urllib.parse import urlencode
-            sent=webbrowser.open("https://www.google.com/search?"+urlencode({"q":query[:200]}))
+            urls={"Google":"https://www.google.com/search?","GitHub":"https://github.com/search?","Wikipedia":"https://es.wikipedia.org/w/index.php?"}
+            target,ok=QInputDialog.getItem(window,"Enviar búsqueda","Destino de la consulta pública:",list(urls),0,False)
+            if not ok:return
+            sent=webbrowser.open(urls[target]+urlencode({"search" if target=="Wikipedia" else "q":query[:200]}))
             hud.write_log("SYS: Solicitud al navegador enviada." if sent else "SYS: No se pudo abrir el navegador.")
 
     def choose_embedding():
