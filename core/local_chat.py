@@ -811,6 +811,7 @@ def sentence_chunks(text,limit=250):
 
 def local_intent(text):
     """Narrow, deterministic intents for safe read-only facts; no command parsing."""
+    text=normalize_direct_request(text)
     normalized=" ".join(unicodedata.normalize("NFKD",text.lower()).encode("ascii","ignore").decode().split())
     normalized=normalized.strip(" ?!.¿¡")
     if normalized in ("que hora es","dime la hora","hora actual"):
@@ -1426,6 +1427,7 @@ def encyclopedia_sources(topic,fetch=None):
     data=(fetch or get)(url)
     if len(data)>180000: raise RuntimeError("Respuesta de fuentes demasiado grande.")
     rows=json.loads(data).get("query",{}).get("pages",[])
+    rows=rank_reference_pages(topic,rows)
     result=[]
     for row in rows[:3]:
         link=row.get("fullurl","")
@@ -1828,3 +1830,56 @@ def execute_specialist_job(store,ident,ask,notify=lambda phase,result:None,cance
         notify(SPECIALIST_PHASES[phase],result)
     final=store.specialist_job(ident)
     return bool(final and final["state"]=="done")
+
+
+# Original visual presets for the existing Shadelight HUD.
+HUD_PRESETS={
+    "Arc Cobalto":{"accent":"#3987ff","hud_fps":"30","arc_core":True,"avatar":False,"light":False},
+    "Energía ámbar":{"accent":"#ddb65c","hud_fps":"45","arc_core":False,"avatar":False,"light":False},
+    "Avatar turquesa":{"accent":"#00d4ff","hud_fps":"30","arc_core":False,"avatar":True,"light":False},
+    "Reactor escarlata":{"accent":"#ff435a","hud_fps":"30","arc_core":False,"avatar":False,"light":False},
+    "Ligero":{"accent":"#87b8ff","hud_fps":"15","arc_core":True,"avatar":False,"light":True},
+}
+
+def fitted_dimensions(width,height,limit=1280):
+    if not all(type(v) is int and v>0 for v in (width,height,limit)):
+        raise ValueError("Dimensiones inválidas.")
+    scale=min(1.,limit/max(width,height))
+    return max(1,round(width*scale)),max(1,round(height*scale))
+
+def rank_reference_pages(query,rows):
+    """Prioritize exact title and API search order, never claim an ambiguous match is certain."""
+    def norm(s):
+        return " ".join(re.sub(r"[^a-z0-9 ]"," ",unicodedata.normalize("NFKD",str(s).casefold()).encode("ascii","ignore").decode()).split())
+    wanted=norm(query)
+    def key(row):
+        title=norm(row.get("title",""))
+        pos=row.get("index")
+        pos=pos if type(pos) is int and pos>=0 else 99999
+        return (0 if title==wanted else 1,pos)
+    return sorted((row for row in rows if isinstance(row,dict)),key=key)
+
+def local_engine_report(probe=None,free_gb=4.,preferred="gemma4:12b",cancelled=lambda:False):
+    """User-initiated probe of the four fixed loopback providers, no cloud or installs."""
+    probe=probe or provider_models
+    rows=[]
+    for key,(label,port) in LOCAL_PROVIDERS.items():
+        if cancelled(): break
+        try:
+            models=[m for m in probe(key) if isinstance(m,str) and not m.lower().endswith("-cloud") and ":cloud" not in m.lower()][:30]
+            rows.append({"provider":key,"label":label,"port":port,"status":"available",
+                         "models":models,"recommended":choose_local_model(models,preferred,free_gb)})
+        except Exception:
+            rows.append({"provider":key,"label":label,"port":port,"status":"unavailable","models":[],"recommended":None})
+    return rows
+
+def format_engine_report(rows,free_gb):
+    lines=[f"RAM disponible: {free_gb:.1f} GB. Recomendaciones aproximadas por tamaño de modelo, no son pruebas de rendimiento."]
+    for row in rows:
+        status="detectado" if row["status"]=="available" else "sin respuesta"
+        lines.append(f"{row['label']} · localhost:{row['port']} · {status}")
+        if row["models"]:
+            lines.append("Modelos: "+", ".join(row["models"]))
+        if row["recommended"]:
+            lines.append("Candidato: "+row["recommended"])
+    return "\n\n".join(lines)

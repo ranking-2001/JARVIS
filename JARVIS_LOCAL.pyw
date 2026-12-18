@@ -18,7 +18,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing, EchoReference, audio_signature, checked_window_layout, format_system_metrics, command_help, SAFE_APPS, safe_app_path, media_key, find_named_window, reference_text, encyclopedia_sources, BargeCapture, execute_specialist_job
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing, EchoReference, audio_signature, checked_window_layout, format_system_metrics, command_help, SAFE_APPS, safe_app_path, media_key, find_named_window, reference_text, encyclopedia_sources, BargeCapture, execute_specialist_job, HUD_PRESETS, fitted_dimensions, local_engine_report, format_engine_report
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -45,7 +45,7 @@ def main():
     upstream.MainWindow._init_dictado = lambda self, cfg: None
     hud = upstream.JarvisUI("face.png")
     window = hud._win
-    window.setWindowTitle("JARVIS 8.8 · MARK IX | Voz local (preview)")
+    window.setWindowTitle("JARVIS 8.9 · MARK IX | Voz local (preview)")
     prefs=load_preferences()
     old_palette=upstream.current_palette()
     if upstream.apply_ui_accent(prefs["accent"]):
@@ -188,7 +188,7 @@ def main():
         for widget in (mic, model, provider, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled, stream_voice):
             widget.setEnabled(True)
         hud.set_state("SLEEPING")
-        window.setWindowTitle("JARVIS 8.8 · MARK IX | Voz local (preview)")
+        window.setWindowTitle("JARVIS 8.9 · MARK IX | Voz local (preview)")
     signals.finished.connect(finish_ui)
 
     def update_models(names):
@@ -829,7 +829,7 @@ def main():
     signals.standby.connect(standby_view)
 
     def wake_view():
-        window.setWindowTitle("JARVIS 8.5 · conversación activa")
+        window.setWindowTitle("JARVIS 8.9 · conversación activa")
         wake.blockSignals(True)
         wake.setChecked(False)
         wake.blockSignals(False)
@@ -1043,26 +1043,52 @@ def main():
         extra(work)
 
     def screenshot():
-        if not allow("screen","Capturar la pantalla únicamente tras una petición visible."):
+        if busy.locked() or not allow("screen","Capturar una pantalla seleccionada únicamente tras una petición visible."):
             return
-        if QMessageBox.question(window,"Captura local","¿Capturar ahora tu pantalla visible para analizarla con el modelo local? No se guardará la imagen.") != QMessageBox.StandardButton.Yes:
+        from PyQt6.QtCore import QBuffer,QIODevice,Qt
+        from PyQt6.QtWidgets import QDialog,QVBoxLayout,QDialogButtonBox
+        screens=hud._app.screens()
+        if not screens:
+            QMessageBox.warning(window,"Captura","No se detectaron pantallas.")
             return
-        question, ok = QInputDialog.getText(window,"Analizar pantalla","Pregunta:",text="Describe la pantalla.")
-        if not ok:
+        labels=[f"{i+1}. {screen.name()} · {screen.size().width()} × {screen.size().height()}" for i,screen in enumerate(screens)]
+        choice,ok=QInputDialog.getItem(window,"Pantalla para analizar","Selecciona un monitor:",labels,0,False)
+        if not ok: return
+        if QMessageBox.question(window,"Captura local","¿Capturar una sola imagen del monitor seleccionado? Se mostrará una vista previa antes del análisis. No se guardará.")!=QMessageBox.StandardButton.Yes:
             return
-        screen = hud._app.primaryScreen()
-        pix = screen.grabWindow(0)
-        from PyQt6.QtCore import QBuffer, QIODevice
-        buf = QBuffer()
+        screen=screens[labels.index(choice)]
+        pix=screen.grabWindow(0)
+        if pix.isNull():
+            QMessageBox.warning(window,"Captura","No se pudo capturar el monitor.")
+            return
+        preview=QDialog(window)
+        preview.setWindowTitle("Revisar imagen antes de analizar")
+        layout=QVBoxLayout(preview)
+        label=QLabel("Comprueba que no contenga información privada que no quieras incluir.")
+        layout.addWidget(label)
+        img=QLabel()
+        img.setPixmap(pix.scaled(720,460,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
+        layout.addWidget(img)
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(preview.accept)
+        buttons.rejected.connect(preview.reject)
+        layout.addWidget(buttons)
+        if preview.exec()!=QDialog.DialogCode.Accepted:
+            return
+        question,ok=QInputDialog.getText(window,"Analizar pantalla","Pregunta:",text="Describe la pantalla.")
+        if not ok or not question.strip(): return
+        w,h=fitted_dimensions(pix.width(),pix.height())
+        pix=pix.scaled(w,h,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
+        buf=QBuffer()
         buf.open(QIODevice.OpenModeFlag.WriteOnly)
-        if not pix.save(buf,"JPG"):
-            QMessageBox.warning(window,"Captura","No se pudo capturar la pantalla.")
+        if not pix.save(buf,"JPG",85):
+            QMessageBox.warning(window,"Captura","No se pudo convertir la imagen.")
             return
-        encoded = base64.b64encode(bytes(buf.data())).decode("ascii")
+        encoded=base64.b64encode(bytes(buf.data())).decode("ascii")
         def work():
-            if not vision_available(chat.model):
-                raise RuntimeError("Selecciona un modelo local con visión.")
-            answer_turn(question, images=[encoded])
+            if selected["provider"]!="ollama" or not vision_available(chat.model):
+                raise RuntimeError("Selecciona un modelo Ollama local con visión.")
+            answer_turn(question,images=[encoded])
         extra(work)
 
     def camera():
@@ -1768,6 +1794,32 @@ def main():
         except Exception as exc:
             QMessageBox.warning(window,"Distribución",str(exc)[:180])
 
+    def hud_profile():
+        names=list(HUD_PRESETS)
+        choice,ok=QInputDialog.getItem(window,"Apariencia de JARVIS","Estilo del HUD:",names,0,False)
+        if not ok: return
+        profile=HUD_PRESETS[choice]
+        old=upstream.current_palette()
+        if upstream.apply_ui_accent(profile["accent"]):
+            upstream.retheme_all_widgets(old,upstream.current_palette())
+            prefs["accent"]=profile["accent"]
+        prefs["hud_fps"]=profile["hud_fps"]
+        arc.setChecked(profile["arc_core"])
+        avatar.setChecked(profile["avatar"])
+        gaming.setChecked(profile["light"])
+        gaming_mode(gaming.isChecked())
+        save_current_preferences()
+        hud.write_log("SYS: Apariencia "+choice+" aplicada.")
+
+    def probe_engines():
+        def work():
+            import psutil
+            free=psutil.virtual_memory().available/2**30
+            rows=local_engine_report(free_gb=free,cancelled=lambda:cancelled.is_set() or stopping.is_set())
+            if not cancelled.is_set():
+                signals.report.emit("Motores locales disponibles",format_engine_report(rows,free))
+        extra(work)
+
     def hud_settings():
         from PyQt6.QtWidgets import QColorDialog
         from PyQt6.QtGui import QColor
@@ -1851,8 +1903,8 @@ def main():
         ("Documentos y visión",[("Analizar documento / PDF / Word",document), ("Preparar lector PDF",prepare_pdf), ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot), ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera)]),
         ("Windows y archivos",[("Órdenes de voz y texto",show_command_help),("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app), ("Control de ventanas abiertas",window_control), ("Dividir pantalla",arrange_window), ("Diagnóstico GPU y sensores",hardware_report), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy)]),
         ("Multimedia",[("Reproducir/pausar",lambda:media_menu("reproduce o pausa")),("Siguiente pista",lambda:media_menu("siguiente pista")),("Pista anterior",lambda:media_menu("pista anterior")),("Detener reproducción",lambda:media_menu("deten la reproduccion"))]),
-        ("Voz y modelos",[("Recomendar modelo local",recommend_model), ("Probar motor local",engine_test), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Volumen y salida Piper",audio_settings), ("Voz Windows, ritmo y sensibilidad",sapi_settings), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]),
-        ("Interfaz y seguridad",[("Personalizar HUD",hud_settings), ("Centro de permisos",permissions_panel), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile)]),
+        ("Voz y modelos",[("Recomendar modelo local",recommend_model), ("Probar motor local",engine_test), ("Detectar motores locales",probe_engines), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Volumen y salida Piper",audio_settings), ("Voz Windows, ritmo y sensibilidad",sapi_settings), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]),
+        ("Interfaz y seguridad",[("Personalizar HUD",hud_settings), ("Estilos visuales del HUD",hud_profile), ("Centro de permisos",permissions_panel), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile)]),
     ]:
         section=menu.addMenu(category)
         for label, fn in entries:

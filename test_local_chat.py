@@ -744,5 +744,47 @@ class NaturalAndCoordinatedTests(unittest.TestCase):
             self.assertTrue(execute_specialist_job(store,ident,ask))
             self.assertEqual(len(calls),3)
 
+class VisualAndEngineTests(unittest.TestCase):
+    def test_bounded_capture_dimensions(self):
+        from core.local_chat import fitted_dimensions
+        self.assertEqual(fitted_dimensions(3840,2160),(1280,720))
+        self.assertEqual(fitted_dimensions(720,1280),(720,1280))
+        self.assertEqual(fitted_dimensions(50,40),(50,40))
+        with self.assertRaises(ValueError): fitted_dimensions(0,100)
+
+    def test_presets_are_valid_preferences(self):
+        from core.local_chat import HUD_PRESETS,normalize_preferences
+        self.assertEqual(len(HUD_PRESETS),5)
+        for profile in HUD_PRESETS.values():
+            prefs=normalize_preferences(profile)
+            for key,val in profile.items():
+                self.assertEqual(prefs[key],val)
+        self.assertTrue(HUD_PRESETS["Ligero"]["light"])
+
+    def test_reference_exact_title_and_search_order(self):
+        from core.local_chat import rank_reference_pages
+        rows=[{"title":"Getafe","index":1},{"title":"Getafe CF","index":3},{"title":"Fútbol","index":2}]
+        self.assertEqual([x["title"] for x in rank_reference_pages("Getafe CF",rows)],["Getafe CF","Getafe","Fútbol"])
+        self.assertEqual([x["title"] for x in rank_reference_pages("Madrid",rows)],["Getafe","Fútbol","Getafe CF"])
+
+    def test_local_engine_probe_only_catalog_and_cancel(self):
+        from core.local_chat import local_engine_report,format_engine_report,LOCAL_PROVIDERS
+        seen=[]
+        def probe(name):
+            seen.append(name)
+            if name=="ollama":
+                return ["qwen:2b","gemma4:12b","remote:cloud"]
+            raise RuntimeError("unavailable")
+        result=local_engine_report(probe=probe,free_gb=4)
+        self.assertEqual(seen,list(LOCAL_PROVIDERS))
+        self.assertEqual(result[0]["recommended"],"qwen:2b")
+        self.assertNotIn("remote:cloud",result[0]["models"])
+        self.assertIn("sin respuesta",format_engine_report(result,4))
+        self.assertEqual(local_engine_report(probe=probe,cancelled=lambda:True),[])
+
+    def test_read_only_with_address(self):
+        from core.local_chat import local_intent
+        self.assertEqual(local_intent("Jarvis, ¿qué hora es?"),"time")
+
 if __name__ == "__main__":
     unittest.main()
