@@ -142,7 +142,43 @@ def launch():
     except OSError as exc:
         messagebox.showerror("No se pudo iniciar", str(exc))
 
+def prepare_ai():
+    if not messagebox.askyesno("IA local gratuita","¿Preparar Ollama con WinGet si falta y descargar Qwen 2.5 3B si no está instalado? Necesita Internet y varios GB libres. Se usará solo el servicio local."):
+        return
+    def worker():
+        try:
+            from core.local_chat import installed_models
+            local=Path(os.environ["LOCALAPPDATA"])
+            cli=local/"Programs"/"Ollama"/"ollama.exe"
+            env=dict(os.environ,OLLAMA_HOST="127.0.0.1:11434")
+            def run(args):
+                subprocess.run(args,env=env,check=True,timeout=2400,
+                    creationflags=subprocess.CREATE_NO_WINDOW)
+            try:
+                current=installed_models()
+            except RuntimeError:
+                current=[]
+            if "qwen2.5:3b" not in current:
+                if not cli.is_file():
+                    events.put(("status","Preparando Ollama…"))
+                    run([str(local/"Microsoft/WindowsApps/winget.exe"),"install","--exact","--id","Ollama.Ollama","--source","winget","--interactive","--no-upgrade"])
+                if not cli.is_file():
+                    raise RuntimeError()
+                events.put(("status","Descargando el modelo local y comprobando su disponibilidad…"))
+                run([str(cli),"pull","qwen2.5:3b"])
+            if "qwen2.5:3b" not in installed_models():
+                raise RuntimeError()
+            events.put(("engine","Qwen 2.5 3B disponible en Ollama local. Selecciónalo en el HUD."))
+        except Exception:
+            events.put(("engine","No se detectó Qwen 3B. Comprueba WinGet, Ollama abierto, el espacio y la conexión. Puedes volver a intentarlo."))
+    engine_button.configure(state="disabled")
+    install_button.configure(state="disabled")
+    launch_button.configure(state="disabled")
+    progress.start(15)
+    threading.Thread(target=worker,daemon=True).start()
+
 def begin():
+    engine_button.configure(state="disabled")
     install_button.configure(state="disabled")
     launch_button.configure(state="disabled")
     progress.start(15)
@@ -153,10 +189,11 @@ def poll():
         while True:
             kind, msg = events.get_nowait()
             status.set(msg)
-            if kind in ("done", "error"):
+            if kind in ("done", "error","engine"):
+                engine_button.configure(state="normal")
                 progress.stop()
                 install_button.configure(state="normal")
-                launch_button.configure(state="normal" if kind == "done" else "disabled")
+                launch_button.configure(state="normal" if kind == "done" or (kind=="engine" and PYW.exists()) else "disabled")
                 if kind == "error":
                     messagebox.showerror("Instalación incompleta", msg + "\nConsulta instalacion-local.log si existe.")
     except queue.Empty:
@@ -165,13 +202,13 @@ def poll():
 
 app = tk.Tk()
 app.title("JARVIS — Instalación local")
-app.geometry("580x465")
-app.resizable(False, False)
+app.geometry("620x545")
+app.minsize(530,480)
 panel = ttk.Frame(app, padding=24)
 panel.pack(fill="both", expand=True)
 ttk.Label(panel, text="JARVIS 10.0", font=("Segoe UI", 26, "bold")).pack(anchor="w")
-ttk.Label(panel, text="SHADELIGHT · MARK IX · Edición local experimental").pack(anchor="w", pady=(0, 15))
-ttk.Label(panel, text="Instala las dependencias en una carpeta aislada. No modifica tu JARVIS anterior, no requiere permisos de administrador y no usa una API de pago. Debes tener Ollama y un modelo local instalados.", wraplength=520).pack(anchor="w", pady=(0, 12))
+ttk.Label(panel, text="SHADELIGHT · MARK X · Edición local experimental").pack(anchor="w", pady=(0, 15))
+ttk.Label(panel, text="Instala las dependencias en una carpeta aislada. No modifica tu JARVIS anterior, no requiere permisos de administrador y no usa una API de pago. La opción de IA prepara Ollama y un modelo gratuito.", wraplength=520).pack(anchor="w", pady=(0, 12))
 status = tk.StringVar(value="Python que abrió el instalador: " + ".".join(map(str, sys.version_info[:3])) + ". Se buscará una versión compatible.")
 ttk.Label(panel, textvariable=status, wraplength=520).pack(anchor="w", pady=6)
 progress = ttk.Progressbar(panel, mode="indeterminate")
@@ -180,6 +217,8 @@ install_button = ttk.Button(panel, text="Instalar / reparar dependencias", comma
 install_button.pack(fill="x", pady=4)
 launch_button = ttk.Button(panel, text="Abrir JARVIS local", command=launch, state="normal" if PYW.exists() else "disabled")
 launch_button.pack(fill="x", pady=4)
+engine_button=ttk.Button(panel,text="Preparar IA local · Ollama y Qwen 3B",command=prepare_ai)
+engine_button.pack(fill="x",pady=4)
 def open_log():
     if LOG.exists():
         os.startfile(str(LOG))

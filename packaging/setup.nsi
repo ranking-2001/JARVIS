@@ -23,6 +23,7 @@ CRCCheck force
 Var PythonDir
 !macro TryPython path
   StrCpy $PythonDir "${path}"
+  StrCmp $PythonDir "" +7
   IfFileExists "$PythonDir\pythonw.exe" 0 +6
   nsExec::ExecToStack '"$PythonDir\python.exe" -I -c "import sys,struct,tkinter,ensurepip;sys.exit(0 if sys.version_info[:2] in ((3,11),(3,12)) and struct.calcsize(chr(80))==8 else 1)"'
   Pop $0
@@ -56,6 +57,7 @@ Section
   ${EndIf}
   Call FindPython
   StrCmp $PythonDir "" 0 install
+  IfSilent missing
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "No se encontró Python 3.11/3.12 x64 con Tk. ¿Instalar Python 3.12 gratuito para tu usuario mediante WinGet?" IDYES download
   Abort
   download:
@@ -63,7 +65,8 @@ Section
     Pop $0
     Call FindPython
     StrCmp $PythonDir "" 0 install
-    MessageBox MB_ICONSTOP "Instala Python 3.12 x64 con Tk y pip desde python.org y vuelve a abrir el instalador."
+    missing:
+    MessageBox MB_ICONSTOP "Instala Python 3.12 x64 con Tk y pip desde python.org y vuelve a abrir el instalador." /SD IDOK
     Abort
   install:
     SetRegView 64
@@ -77,7 +80,7 @@ Section
     WriteRegStr HKCU "${Unkey}" "DisplayName" "JARVIS 10 · Prueba local"
     WriteRegStr HKCU "${Unkey}" "UninstallString" '"$INSTDIR\Desinstalar.exe"'
     IfErrors 0 done
-    MessageBox MB_ICONSTOP "Registro incompleto. Revisa permisos y vuelve a instalar."
+    MessageBox MB_ICONSTOP "Registro incompleto. Revisa permisos y vuelve a instalar." /SD IDOK
     Abort
   done:
 SectionEnd
@@ -91,5 +94,5 @@ Section "Uninstall"
   !include "${STAGE}/remove.nsh"
   Delete "$INSTDIR\Desinstalar.exe"
   RMDir "$INSTDIR"
-  MessageBox MB_OK "Se conservan los perfiles, el entorno Python, registros y copias de seguridad de JARVIS 10."
+  MessageBox MB_OK "Se conservan los perfiles, el entorno Python, registros y copias de seguridad de JARVIS 10." /SD IDOK
 SectionEnd

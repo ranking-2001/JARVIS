@@ -1,4 +1,26 @@
-# JARVIS 9.0 — edición local de Shadelight (preview)
+# JARVIS 10.0 · Edición local de prueba
+
+Esta rama parte de la edición 9.0 del commit eb98b89. Mantiene el código y créditos de Shadelight y FatihMakes. Mark LVIII sirvió como referencia funcional. Uso no comercial CC BY-NC 4.0. El número de VERSION corresponde al proyecto de origen.
+
+## Instalación en Windows de 64 bits
+
+1. Cierra el HUD y el centro de control. Abre entrega/JARVIS10-Setup.exe. El instalador NSIS carece de firma Authenticode. Respeta las restricciones de Windows, del antivirus y del administrador. No instales si el origen o la huella no coinciden con la publicación.
+2. Elige instalar para tu usuario. Si falta Python 3.11 o 3.12 x64 con Tk, puedes autorizar WinGet. El programa queda en %LOCALAPPDATA%\Programs\JarvisShadelight10. No reemplaza una instalación de 9.0.
+3. En el asistente final pulsa **Instalar / reparar dependencias**. Se descargan paquetes Python en .venv-local. Whisper es opcional. Para el motor puedes pulsar **Preparar IA local · Ollama y Qwen 3B** si tienes varios GB libres. También puedes conservar modelos locales existentes. Requiere Internet para la preparación. El reconocimiento puede descargar su modelo la primera vez.
+4. Abre **JARVIS 10** en el escritorio y elige el modelo instalado. Prueba primero por texto. El acceso a notas, micrófono, cámara, investigación y móvil requiere controles separados. No uses la entrada antigua main.py para esta edición local.
+5. Para reparar archivos vuelve a abrir el EXE. Para reparar dependencias usa el centro de control. Desinstala desde Aplicaciones instaladas de Windows. Se conservan el entorno, los datos de %LOCALAPPDATA%\JarvisShadelight10, registros y copias. No hay migración automática desde 9.0.
+
+## Cambios de 10.0
+
+- Selección automática opcional por turno de texto según tarea y RAM. El selector exige tamaños reconocibles en el nombre del modelo. Si no encuentra candidato, elige manualmente. El reintento solo se permite antes de mostrar texto.
+- El modo de interrupción con Piper compara la señal capturada con la salida reciente. La articulación estimada del avatar se detiene durante silencios. No equivale a alineación fonética. Usa auriculares para las primeras pruebas.
+- Prueba «sube el volumen», «minimiza VS Code» o «recuérdame de lunes a viernes a las 10:15 estudiar». Revisa siempre la confirmación. Desde la búsqueda gráfica puedes elegir Google, GitHub o Wikipedia.
+- Guarda una nota como «Preferencia idioma: español». Con el uso de notas habilitado se incorporan hasta cuatro claves recientes. Una nueva nota «Corrección idioma: italiano» sustituye esa clave en el contexto. Puedes editar o borrar ambas.
+- La captura permite elegir una mitad de la pantalla antes de previsualizar y confirmar. Los modos JSON se revisan con una huella de su contenido normalizado. La huella no acredita autoría.
+- El panel móvil HTTPS muestra estado, pausa consultas en segundo plano y permite cerrar la sesión. Usa una red privada y un certificado de confianza para la IP. Cada solicitud de texto necesita aprobación en el PC. No se reenvía sola tras un corte.
+- Los permisos se conservan. No se incluyen extensiones ejecutables. Consulta PROGRESO.md en la rama para ver las pruebas pendientes.
+
+## Historial de la base 9.0
 
 Adaptación personal no comercial de Shadelight JARVIS MARK IX, derivado de FatihMakes. Se mantienen los créditos y las condiciones CC BY-NC 4.0 de LICENSE y NOTICE.md. La rama main original no se modifica.
 

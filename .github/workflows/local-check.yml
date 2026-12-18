@@ -59,3 +59,30 @@ jobs:
               print("WINDOWS HUD SMOKE OK")
           '@ | Set-Content -Encoding utf8 smoke_windows.py
           python smoke_windows.py
+      - name: Validate NSIS install, repair and uninstall on disposable Windows runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path entrega/JARVIS10-Setup.exe).Path
+          $digest = ((Get-Content entrega/SHA256SUMS.txt) -split ' ')[0]
+          if ((Get-FileHash $exe).Hash -ne $digest) { throw 'Checksum mismatch' }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs/JarvisShadelight10'
+          if (Test-Path $dir) { throw 'Requires a clean runner' }
+          $reg = 'HKCU:\Software\Python\PythonCore\3.12\InstallPath'
+          if (!(Test-Path $reg)) {
+            New-Item $reg -Force | Out-Null
+            Set-Item $reg -Value $env:pythonLocation
+          }
+          foreach ($phase in 'install','repair') {
+            $p = Start-Process $exe -ArgumentList '/S' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Setup failed $phase" }
+            $actual = Join-Path $dir 'core/runtime10.py'
+            if ((Get-FileHash $actual).Hash -ne (Get-FileHash core/runtime10.py).Hash) { throw 'Payload mismatch' }
+            if ($phase -eq 'install') { Remove-Item $actual }
+          }
+          Push-Location $dir
+          python -m unittest test_local_chat test_runtime10
+          if ($LASTEXITCODE) { throw 'Installed tests failed' }
+          Pop-Location
+          Start-Process (Join-Path $dir 'Desinstalar.exe') -ArgumentList '/S' -Wait
+          if (Test-Path $actual) { throw 'Uninstall failed' }

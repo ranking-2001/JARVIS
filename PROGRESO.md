@@ -12,3 +12,6 @@ Base 9.0 eb98b89. Solo la entrada local JARVIS_LOCAL.pyw. Se conserva VERSION de
 
 ## Fase 4
 NSIS compilado. Comprobados PE gráfico, archivo 7-Zip, 23 archivos extraídos idénticos y 99 pruebas del contenido extraído. HUD extraído arrancado en Qt offscreen. Falta ejecutar el instalador en Windows, comprobar los accesos, DPAPI, actualizaciones, reparación y desinstalación. El perfil 10 se almacena separado de 9.0. No hay migración automática. El actualizador exige CI verde y archivos de la edición 10. Pendiente comprobar CI remota y descarga.
+
+## Fase 5
+GitHub Actions 50252619168 de la revisión 5d6bf7f completó núcleo Linux y Windows, DPAPI y HUD Qt sin pantalla. Se agregó preparación voluntaria de Ollama y Qwen 3B al asistente, manual LOCAL.md y prueba de instalación, reparación y desinstalación NSIS en un ejecutor desechable. El paquete actualizado vuelve a superar extracción, comparación, HUD y 99 pruebas en Linux. Comprobar el resultado de la nueva ejecución en GitHub Actions antes de considerar verificado NSIS en Windows.
