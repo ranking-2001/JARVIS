@@ -18,6 +18,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
+from core import runtime10
 from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing, EchoReference, audio_signature, checked_window_layout, format_system_metrics, command_help, SAFE_APPS, safe_app_path, media_key, find_named_window, reference_text, encyclopedia_sources, BargeCapture, execute_specialist_job, HUD_PRESETS, fitted_dimensions, local_engine_report, format_engine_report, should_propose_tool, propose_tool
 
 class Signals(QObject):
@@ -45,7 +46,7 @@ def main():
     upstream.MainWindow._init_dictado = lambda self, cfg: None
     hud = upstream.JarvisUI("face.png")
     window = hud._win
-    window.setWindowTitle("JARVIS 9.0 · MARK IX | Voz local (preview)")
+    window.setWindowTitle("JARVIS 10.0 · MARK X | Voz local (preview)")
     prefs=load_preferences()
     old_palette=upstream.current_palette()
     if upstream.apply_ui_accent(prefs["accent"]):
@@ -188,7 +189,7 @@ def main():
         for widget in (mic, model, provider, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled, stream_voice):
             widget.setEnabled(True)
         hud.set_state("SLEEPING")
-        window.setWindowTitle("JARVIS 9.0 · MARK IX | Voz local (preview)")
+        window.setWindowTitle("JARVIS 10.0 · MARK X | Voz local (preview)")
     signals.finished.connect(finish_ui)
 
     def update_models(names):
@@ -560,8 +561,15 @@ def main():
             if progressive:
                 for sentence in segments.feed(partial): enqueue(sentence)
         try:
-            answer=chat.ask(text,context=context,images=images,on_chunk=progress,
-                            cancelled=lambda:cancelled.is_set() or stopping.is_set())
+            stopped=lambda:cancelled.is_set() or stopping.is_set()
+            chat.light=game["on"]
+            if prefs["auto_model"] and not images:
+                import psutil
+                names=runtime10.candidates(provider_models(selected["provider"]),text+" "+context,
+                    psutil.virtual_memory().available/2**30,game["on"])
+                answer=runtime10.respond(chat,names,text,context,progress,stopped,hud.write_log)
+            else:
+                answer=chat.ask(text,context=context,images=images,on_chunk=progress,cancelled=stopped)
             if not cancelled.is_set() and not stopping.is_set():
                 hud.write_log("JARVIS: "+answer)
                 hud.show_content("Conversación local",answer)
@@ -1319,7 +1327,8 @@ def main():
             return
         try:
             name,instruction=read_extension(path)
-            if QMessageBox.question(window,"Revisar extensión","Nombre: "+name+"\n\n"+instruction+"\n\n¿Añadir este modo de conversación? No puede ejecutar acciones.")!=QMessageBox.StandardButton.Yes:
+            digest=runtime10.audit(name,instruction)
+            if QMessageBox.question(window,"Revisar extensión","SHA-256 del modo normalizado · "+digest+"\nNombre: "+name+"\n\n"+instruction+"\n\n¿Añadir este modo de conversación? No puede ejecutar acciones.")!=QMessageBox.StandardButton.Yes:
                 return
             extra(lambda: (store.add_extension(name,instruction),hud.write_log("SYS: Extensión añadida: "+name)))
         except Exception as exc:
@@ -1896,7 +1905,7 @@ def main():
         lang,ok=QInputDialog.getItem(window,"Idioma de reconocimiento","Idioma:",["es","en","auto"],["es","en","auto"].index(recognizer["language"]),False)
         if ok:
             recognizer.update(engine=None,language=lang)
-            prefs["auto_model"]=QMessageBox.question(window,"Selección de modelo","¿Recomendar automáticamente el modelo local según RAM al abrir?")==QMessageBox.StandardButton.Yes
+            prefs["auto_model"]=QMessageBox.question(window,"Selección de modelo","¿Elegir automáticamente el modelo de texto según la tarea y la RAM en cada turno?")==QMessageBox.StandardButton.Yes
             save_current_preferences()
             hud.write_log("SYS: Preferencias guardadas. Se aplicarán también al reiniciar.")
 

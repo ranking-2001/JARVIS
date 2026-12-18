@@ -17,12 +17,12 @@ from pathlib import Path
 from tkinter import ttk, filedialog, messagebox
 
 REPO = "ranking-2001/JARVIS"
-BRANCH = "jarvis-7-local"
+BRANCH = "development/jarvis-10"
 API = "https://api.github.com/repos/" + REPO
 RAW = "https://raw.githubusercontent.com/" + REPO
 FILES = (
     "JARVIS_LOCAL.pyw", "ACTUALIZAR_JARVIS.pyw", "INSTALAR_JARVIS.pyw",
-    "core/local_chat.py", "core/stt.py", "core/tts.py", "ui.py",
+    "core/local_chat.py", "core/runtime10.py", "test_runtime10.py", "core/stt.py", "core/tts.py", "ui.py",
     "test_local_chat.py", "LOCAL.md",
 )
 LIMIT = 8 * 1024 * 1024
@@ -107,7 +107,7 @@ def update(root):
             exe = root / ".venv-local" / "Scripts" / "python.exe"
             if not exe.is_file():
                 raise RuntimeError("No se encontró el Python de la instalación existente.")
-            for relative in ("core/local_chat.py", "test_local_chat.py"):
+            for relative in ("core/local_chat.py", "core/runtime10.py", "test_runtime10.py", "test_local_chat.py"):
                 src = stage / relative
                 if not src.is_file():
                     src.parent.mkdir(parents=True, exist_ok=True)

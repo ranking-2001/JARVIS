@@ -167,7 +167,7 @@ class LocalChat:
                 "messages": [{"role": "system", "content": system}] + bounded_history(self.history) + [user],
                 "stream": False,
                 "options": {"num_ctx": 4096},
-                "keep_alive": "2m",
+                "keep_alive": 0 if getattr(self,"light",False) else "2m",
             }
             def visible_progress(raw):
                 visible=visible_answer(raw,final=False)
