@@ -18,7 +18,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing, EchoReference, audio_signature, checked_window_layout, format_system_metrics, command_help, SAFE_APPS, safe_app_path, media_key, find_named_window, reference_text, encyclopedia_sources, BargeCapture
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing, EchoReference, audio_signature, checked_window_layout, format_system_metrics, command_help, SAFE_APPS, safe_app_path, media_key, find_named_window, reference_text, encyclopedia_sources, BargeCapture, execute_specialist_job
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -45,7 +45,7 @@ def main():
     upstream.MainWindow._init_dictado = lambda self, cfg: None
     hud = upstream.JarvisUI("face.png")
     window = hud._win
-    window.setWindowTitle("JARVIS 8.7 · MARK IX | Voz local (preview)")
+    window.setWindowTitle("JARVIS 8.8 · MARK IX | Voz local (preview)")
     prefs=load_preferences()
     old_palette=upstream.current_palette()
     if upstream.apply_ui_accent(prefs["accent"]):
@@ -188,7 +188,7 @@ def main():
         for widget in (mic, model, provider, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled, stream_voice):
             widget.setEnabled(True)
         hud.set_state("SLEEPING")
-        window.setWindowTitle("JARVIS 8.7 · MARK IX | Voz local (preview)")
+        window.setWindowTitle("JARVIS 8.8 · MARK IX | Voz local (preview)")
     signals.finished.connect(finish_ui)
 
     def update_models(names):
@@ -640,6 +640,14 @@ def main():
                 raise RuntimeError("Recordatorios no disponibles.")
             ident=store.schedule(action["text"],action["minutes"])
             message=f"Recordatorio creado para dentro de {action['minutes']} minutos. Identificador {ident}."
+        elif kind in ("weekly","monthly"):
+            if not store:
+                raise RuntimeError("Recordatorios no disponibles.")
+            if kind=="weekly":
+                ident=store.schedule_weekly(action["text"],action["weekdays"],action["hour"],action["minute"])
+            else:
+                ident=store.schedule_monthly(action["text"],action["day"],action["hour"],action["minute"])
+            message="Rutina guardada · "+ident+". Los avisos se muestran mientras JARVIS está abierto."
         elif kind=="app":
             root=Path(os.environ.get("SystemRoot",r"C:\Windows"))
             exe=safe_app_path(action["name"],root)
@@ -656,10 +664,14 @@ def main():
         elif kind=="mode":
             skill.update(name=action["name"],instruction=SKILLS.get(action["name"],""))
             message="Modo "+action["name"]+" activo."
-        elif kind=="agent":
+        elif kind in ("agent","agent_run"):
             if not store:
                 raise RuntimeError("Almacenamiento protegido no disponible.")
+            if kind=="agent_run" and not selected["model"]:
+                raise RuntimeError("Selecciona un modelo local antes de ejecutar el agente.")
             ident=store.create_specialist_job(action["profile"],action["text"])
+            if kind=="agent_run":
+                return run_specialist(ident)
             message="Tarea local creada · "+ident+". Puedes ejecutarla o continuarla en Agentes y modos."
         elif kind=="browser_search":
             from urllib.parse import urlencode
@@ -1626,19 +1638,28 @@ def main():
         elif action=="run":
             if QMessageBox.question(window,"Ejecutar agente","¿Procesar las fases pendientes con el modelo local seleccionado? Máximo tres consultas, sin herramientas externas. Puedes interrumpir y continuar después.")!=QMessageBox.StandardButton.Yes:
                 return
-            def work():
-                for _ in range(3):
-                    if cancelled.is_set() or stopping.is_set(): return
-                    job=store.specialist_job(ident)
-                    if not job or job["state"]!="pending": break
-                    phase=job["phase"]
-                    hud.write_log("SYS: Agente · "+SPECIALIST_PHASES[phase])
-                    isolated=create_local_chat(selected["provider"],selected["model"])
-                    result=specialist_step(job,lambda p,c:isolated.ask(p,context=c,cancelled=lambda:cancelled.is_set() or stopping.is_set()),lambda:cancelled.is_set() or stopping.is_set())
-                    if not store.advance_specialist_job(ident,phase,result): return
-                    signals.report.emit("Agente · "+SPECIALIST_PHASES[phase],result)
-                hud.write_log("SYS: Progreso del agente guardado.")
-            extra(work)
+            extra(lambda:run_specialist(ident))
+
+    def run_specialist(ident):
+        if not selected["model"]:
+            raise RuntimeError("Selecciona un modelo local.")
+        hud.set_state("THINKING")
+        def ask(prompt,context):
+            isolated=create_local_chat(selected["provider"],selected["model"])
+            return isolated.ask(prompt,context=context,cancelled=lambda:cancelled.is_set() or stopping.is_set())
+        def notify(phase,result):
+            hud.write_log("SYS: Agente · "+phase+" guardada")
+            signals.report.emit("Agente · "+phase,result)
+        done=execute_specialist_job(store,ident,ask,notify,lambda:cancelled.is_set() or stopping.is_set())
+        if not done:
+            hud.write_log("SYS: La tarea no está completada; se conserva el progreso.")
+            return None
+        job=store.specialist_job(ident)
+        result=job["outputs"][-1]
+        hud.show_content("Resultado final · "+job["profile"],result)
+        hud.write_log("SYS: Tarea completada · "+ident)
+        speak("La tarea está terminada y el resultado se ha guardado, señor.")
+        return result
 
     def monthly_reminder():
         if not need_store(): return

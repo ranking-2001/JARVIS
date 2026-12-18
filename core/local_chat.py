@@ -1056,9 +1056,21 @@ def parse_user_action(text):
     """Recognize only a small, explicit command vocabulary from direct user input.
     Model outputs, web content and documents must never be passed to this parser.
     """
-    text=text.strip()
+    text=normalize_direct_request(text)
     if not text or len(text)>2100:
         return None
+    weekly=re.fullmatch(r"recu[eé]rdame (?:todos los|cada) (lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?) a las (\d{1,2}):(\d{2})\s+(.{1,500})",text,flags=re.IGNORECASE)
+    if weekly:
+        day=unicodedata.normalize("NFKD",weekly.group(1).lower()).encode("ascii","ignore").decode()
+        day={"lunes":0,"martes":1,"miercoles":2,"jueves":3,"viernes":4,"sabado":5,"sabados":5,"domingo":6,"domingos":6}[day]
+        hour,minute=map(int,weekly.group(2,3))
+        if hour>23 or minute>59: return None
+        return {"kind":"weekly","weekdays":[day],"hour":hour,"minute":minute,"text":weekly.group(4).strip()}
+    monthly=re.fullmatch(r"recu[eé]rdame cada mes el d[ií]a (\d{1,2}) a las (\d{1,2}):(\d{2})\s+(.{1,500})",text,flags=re.IGNORECASE)
+    if monthly:
+        day,hour,minute=map(int,monthly.group(1,2,3))
+        if not 1<=day<=31 or hour>23 or minute>59: return None
+        return {"kind":"monthly","day":day,"hour":hour,"minute":minute,"text":monthly.group(4).strip()}
     note=re.fullmatch(r"(?:recuerda que|guarda una nota:?)\s+(.{1,2000})",text,flags=re.IGNORECASE|re.DOTALL)
     if note:
         return {"kind":"note","text":note.group(1).strip()}
@@ -1097,10 +1109,13 @@ def parse_user_action(text):
         matched=re.fullmatch(pattern,text,flags=re.IGNORECASE)
         if matched and matched.group(1).strip():
             return {"kind":kind,"query":matched.group(1).strip()}
-    agent=re.fullmatch(r"(?:crea|prepara) (?:un )?agente (?:de )?(estudio|programaci[oó]n|redacci[oó]n|general) para\s+(.{1,500})",text,flags=re.IGNORECASE)
+    agent=re.fullmatch(r"(crea|prepara|ejecuta) (?:un )?agente (?:de )?(estudio|programaci[oó]n|redacci[oó]n|general|equipo) para\s+(.{1,500})",text,flags=re.IGNORECASE)
     if agent:
-        profile=unicodedata.normalize("NFKD",agent.group(1).lower()).encode("ascii","ignore").decode()
-        return {"kind":"agent","profile":{"estudio":"Estudio","programacion":"Programación","redaccion":"Redacción","general":"General"}[profile],"text":agent.group(2).strip()}
+        profile=unicodedata.normalize("NFKD",agent.group(2).lower()).encode("ascii","ignore").decode()
+        return {"kind":"agent_run" if agent.group(1).lower()=="ejecuta" else "agent","profile":{"estudio":"Estudio","programacion":"Programación","redaccion":"Redacción","general":"General","equipo":"Equipo"}[profile],"text":agent.group(3).strip()}
+    team=re.fullmatch(r"(?:coordina|ejecuta) (?:un )?equipo (?:de agentes )?para\s+(.{1,500})",text,flags=re.IGNORECASE)
+    if team:
+        return {"kind":"agent_run","profile":"Equipo","text":team.group(1).strip()}
     news=re.fullmatch(r"(?:busca|consulta)\s+(?:noticias|titulares)\s+(?:del?|sobre)\s+(.{1,180})",text,flags=re.IGNORECASE)
     if news:
         return {"kind":"news","query":news.group(1).strip()}
@@ -1127,8 +1142,13 @@ def action_description(action):
         return "Enviar un control multimedia de Windows: "+MEDIA_LABELS[action["operation"]]
     if kind=="mode" and action.get("name") in MODE_ALIASES.values():
         return "Cambiar modo de conversación a "+action["name"]
-    if kind=="agent" and action.get("profile") in SPECIALISTS:
-        return "Crear tarea local de "+action["profile"]+":\n"+action["text"]
+    if kind in ("agent","agent_run") and action.get("profile") in SPECIALISTS:
+        return ("Crear y ejecutar hasta tres fases locales sin herramientas externas de " if kind=="agent_run" else "Crear tarea local de ")+action["profile"]+":\n"+action["text"]
+    if kind=="weekly":
+        labels=["lunes","martes","miércoles","jueves","viernes","sábado","domingo"]
+        return "Crear recordatorio semanal cada "+", ".join(labels[d] for d in action["weekdays"])+f" a las {action['hour']:02d}:{action['minute']:02d}:\n"+action["text"]
+    if kind=="monthly":
+        return f"Crear recordatorio mensual el día {action['day']} a las {action['hour']:02d}:{action['minute']:02d}:\n"+action["text"]
     if kind in ("window","layout") and action.get("name") in WINDOW_TARGETS:
         row=action.get("row")
         operation=action.get("operation")
@@ -1494,6 +1514,7 @@ SPECIALISTS={
     "Estudio":"Explica los conceptos, prepara ejemplos y un plan de repaso.",
     "Programación":"Analiza requisitos, propone código y pruebas sin ejecutarlos.",
     "Redacción":"Prepara un borrador y revisa claridad y coherencia.",
+    "Equipo":"Coordina tres roles textuales independientes: coordinador, especialista y revisor. No ejecuta acciones externas.",
 }
 SPECIALIST_PHASES=("Plan","Desarrollo","Revisión")
 
@@ -1508,6 +1529,12 @@ def specialist_step(job,ask,cancelled=lambda:False):
         "Desarrolla la petición siguiendo el plan. No afirmes ejecutar acciones ni verificar datos externos.",
         "Revisa el borrador, corrige problemas y entrega el resultado final. Identifica lo que no se ha verificado."
     )
+    if job["profile"]=="Equipo":
+        instructions=(
+            "ROL COORDINADOR: divide la petición en entregables y criterios de aceptación; elige el enfoque del especialista.",
+            "ROL ESPECIALISTA: resuelve los entregables con el plan como referencia, sin ejecutar acciones externas.",
+            "ROL REVISOR: comprueba cada criterio, señala errores y devuelve una respuesta final corregida. No afirmes haber verificado datos externos."
+        )
     context="\n\n".join(f"{SPECIALIST_PHASES[i]}:\n{v[:2400]}" for i,v in enumerate(job["outputs"]))
     prompt= f"Perfil: {SPECIALISTS[job['profile']]}\nFase: {SPECIALIST_PHASES[phase]}. {instructions[phase]}\nPetición: {job['task']}"
     answer=ask(prompt,context)
@@ -1686,8 +1713,9 @@ def command_help():
             "• Investiga [tema] / investiga a fondo [tema] / busca noticias sobre [tema].\n"
             "• Busca en el navegador [consulta].\n"
             "• Activa el modo estudio / programación / redacción / productividad / normal.\n"
-            "• Crea un agente de estudio para [tarea].\n"
-            "• Recuerda que [nota] / recuérdame en 20 minutos [tarea].\n"
+            "• Crea un agente de estudio para [tarea] / ejecuta un agente de estudio para [tarea] / coordina un equipo para [tarea].\n"
+            "• Recuerda que [nota] / recuérdame en 20 minutos [tarea] / recuérdame cada lunes a las 18:00 [tarea].\n"
+            "• Recuérdame cada mes el día 10 a las 09:00 [tarea].\n"
             "Las acciones se revisan y autorizan una a una. No ejecuto comandos de terminal ni controlo cualquier aplicación.")
 
 def find_named_window(name,rows):
@@ -1771,3 +1799,32 @@ class BargeCapture:
         self.pre.clear()
         self.finished=True
         return frames
+
+
+def normalize_direct_request(text):
+    """Only unwrap common direct Spanish requests; never extract quoted commands."""
+    if not isinstance(text,str):
+        return ""
+    text=text.strip()
+    text=re.sub(r"^(?:oye\s+)?(?:jarvis|yárvis|yarvis),?\s+", "",text, count=1,flags=re.I)
+    text=re.sub(r"^por favor,?\s+","",text,count=1,flags=re.I)
+    text=re.sub(r",?\s+por favor[.!?]*$","",text,count=1,flags=re.I).strip()
+    match=re.fullmatch(r"¿?(?:puedes|podr[ií]as|me puedes)\s+(abrir|minimizar|maximizar|restaurar|buscar|investigar|activar)\s+(.+?)\??",text,flags=re.I)
+    if match:
+        imperative={"abrir":"abre","minimizar":"minimiza","maximizar":"maximiza","restaurar":"restaura","buscar":"busca","investigar":"investiga","activar":"activa"}[match.group(1).lower()]
+        return imperative+" "+match.group(2)
+    return text
+
+def execute_specialist_job(store,ident,ask,notify=lambda phase,result:None,cancelled=lambda:False):
+    """Execute at most three checkpointed role steps; the caller owns model and cancellation."""
+    for _ in range(3):
+        if cancelled(): return False
+        job=store.specialist_job(ident)
+        if not job or job["state"]!="pending": break
+        phase=job["phase"]
+        result=specialist_step(job,ask,cancelled)
+        if cancelled(): return False
+        if not store.advance_specialist_job(ident,phase,result): return False
+        notify(SPECIALIST_PHASES[phase],result)
+    final=store.specialist_job(ident)
+    return bool(final and final["state"]=="done")

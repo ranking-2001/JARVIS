@@ -1,4 +1,4 @@
-# JARVIS 8.7 — edición local de Shadelight (preview)
+# JARVIS 8.8 — edición local de Shadelight (preview)
 
 Adaptación personal no comercial de Shadelight JARVIS MARK IX, derivado de FatihMakes. Se mantienen los créditos y las condiciones CC BY-NC 4.0 de LICENSE y NOTICE.md. La rama main original no se modifica.
 
@@ -70,6 +70,11 @@ Inspirada en los contratos de `providers/base.py`, `providers/engine_pipeline.py
 ## Integración MARK 58 (8.7)
 - Selector de voces SAPI instaladas, ritmo de voz y sensibilidad del micrófono; opciones persistentes locales, sin persistir autorización del micrófono.
 - Interrupción hablada experimental: después de detectar una nueva intervención en conversación continua y con permiso explícito, detiene la respuesta e intenta conservar en memoria temporal el comienzo y el resto de la frase hasta detectar silencio (máximo ocho segundos). El siguiente turno usa la frase capturada. No archiva audio. Sigue sin ser dúplex completo ni cancelación de eco avanzada; necesita auriculares y pruebas con micrófono real.
+
+## Integración MARK 58 (8.8)
+- Peticiones directas en lenguaje más natural (saludo JARVIS, fórmulas de cortesía y preguntas explícitas de apertura, ventana, búsqueda y modos). Todavía no es un selector general basado en modelo.
+- Creación por voz o texto de rutinas semanales y mensuales; siguen requiriendo confirmación, y avisos mientras el HUD está abierto.
+- Ejecución directa de agentes locales por petición autorizada; nuevo perfil Equipo con coordinador, especialista y revisor en tres llamadas aisladas al modelo seleccionado. Reutiliza checkpoints cifrados y admite interrupción y continuación. Son tres roles de texto secuenciales, no agentes autónomos con acceso al PC.
 
 ## Validación
 Las comprobaciones de GitHub Actions cubren sintaxis, lógica del núcleo, arranque y cierre del HUD offscreen y DPAPI en Windows. Las pruebas de modelo usan respuestas simuladas. El historial de resultados está en la pestaña Actions del repositorio. La edición sigue siendo una preview: no se han probado SAPI, Piper, Whisper, cámara, Ollama real ni hardware del usuario.

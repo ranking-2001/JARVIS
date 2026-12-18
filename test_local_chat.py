@@ -682,5 +682,67 @@ class BargeCaptureTests(unittest.TestCase):
         self.assertNotIn("microphone",p)
         self.assertEqual(normalize_preferences({"sapi_rate":"-3","mic_threshold":"0.02"})["mic_threshold"],"0.02")
 
+class NaturalAndCoordinatedTests(unittest.TestCase):
+    def test_natural_phrases(self):
+        from core.local_chat import parse_user_action
+        for request in ("¿Puedes abrir Paint?", "Jarvis, abre Paint por favor", "Por favor, abre Paint", "¿Podrías abrir Paint?"):
+            with self.subTest(request=request):
+                self.assertEqual(parse_user_action(request),{"kind":"app","name":"Paint"})
+        for request in ("¿Cómo puedes abrir Paint?", 'Jarvis, explica "abre Paint"', "¿Puedes abrir cmd?"):
+            self.assertIsNone(parse_user_action(request))
+
+    def test_recurring_reminders_direct(self):
+        from core.local_chat import parse_user_action,action_description
+        week=parse_user_action("Recuérdame cada miércoles a las 18:30 estudiar")
+        self.assertEqual(week,{"kind":"weekly","weekdays":[2],"hour":18,"minute":30,"text":"estudiar"})
+        self.assertIn("miércoles",action_description(week))
+        month=parse_user_action("Recuérdame cada mes el día 30 a las 09:00 revisar tareas")
+        self.assertEqual(month,{"kind":"monthly","day":30,"hour":9,"minute":0,"text":"revisar tareas"})
+        self.assertIn("mensual",action_description(month))
+        self.assertIsNone(parse_user_action("recuérdame cada lunes a las 25:00 estudiar"))
+        self.assertIsNone(parse_user_action("recuérdame cada mes el día 32 a las 09:00 estudiar"))
+
+    def test_team_route_and_confirmation(self):
+        from core.local_chat import parse_user_action,action_description
+        team=parse_user_action("Coordina un equipo para redactar un informe")
+        self.assertEqual(team,{"kind":"agent_run","profile":"Equipo","text":"redactar un informe"})
+        self.assertIn("sin herramientas externas",action_description(team))
+        self.assertEqual(parse_user_action("Ejecuta un agente de estudio para resumir")["kind"],"agent_run")
+        self.assertEqual(parse_user_action("Crea un agente de estudio para resumir")["kind"],"agent")
+
+    def test_team_checkpoint_and_roles(self):
+        from core.local_chat import execute_specialist_job
+        with tempfile.TemporaryDirectory() as tmp:
+            store=LocalStore(Path(tmp)/"test.sqlite",protect=lambda s:s.encode(),reveal=lambda s:s.decode())
+            ident=store.create_specialist_job("Equipo","Informe")
+            calls=[]
+            notices=[]
+            def ask(prompt,context):
+                calls.append((prompt,context))
+                return "resultado "+str(len(calls))
+            self.assertTrue(execute_specialist_job(store,ident,ask,lambda phase,result:notices.append(phase)))
+            self.assertEqual(len(calls),3)
+            for i,role in enumerate(("COORDINADOR","ESPECIALISTA","REVISOR")):
+                self.assertIn(role,calls[i][0])
+            self.assertIn("resultado 1",calls[1][1])
+            self.assertEqual(notices,["Plan","Desarrollo","Revisión"])
+            self.assertEqual(store.specialist_job(ident)["state"],"done")
+
+    def test_team_can_resume_checkpoint(self):
+        from core.local_chat import execute_specialist_job
+        with tempfile.TemporaryDirectory() as tmp:
+            store=LocalStore(Path(tmp)/"test.sqlite",protect=lambda s:s.encode(),reveal=lambda s:s.decode())
+            ident=store.create_specialist_job("Equipo","Informe")
+            stop=[False]
+            calls=[]
+            def ask(prompt,context):
+                calls.append(prompt)
+                return "resultado"
+            self.assertFalse(execute_specialist_job(store,ident,ask,lambda p,r:stop.__setitem__(0,True),lambda:stop[0]))
+            self.assertEqual(store.specialist_job(ident)["phase"],1)
+            stop[0]=False
+            self.assertTrue(execute_specialist_job(store,ident,ask))
+            self.assertEqual(len(calls),3)
+
 if __name__ == "__main__":
     unittest.main()

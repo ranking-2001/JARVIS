@@ -272,7 +272,7 @@ def build_center(manager, root, *, version, startup_enabled):
 
     hero = card(body)
     hero.pack(fill='x',pady=(0,10))
-    label(hero,'NUEVA GENERACIÓN  /  8.7',size=10,color=CYAN,bold=True).pack(fill='x')
+    label(hero,'NUEVA GENERACIÓN  /  8.8',size=10,color=CYAN,bold=True).pack(fill='x')
     label(hero,'Tu asistente, en evolución',size=19,bold=True).pack(fill='x',pady=(4,3))
     desc = label(hero,'Abre JARVIS 8 con la interfaz de Shadelight. Se conserva tu instalación anterior.',color=MUTED,wraplength=560)
     desc.pack(fill='x',pady=(0,12))
@@ -340,7 +340,7 @@ class Manager:
         self.proc = None
         self.updating = False
         self.status = tk.StringVar(value="Preparado · Micrófono apagado")
-        build_center(self, root, version="8.7 · SHADELIGHT", startup_enabled=lambda: False)
+        build_center(self, root, version="8.8 · SHADELIGHT", startup_enabled=lambda: False)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.controls()
         self.root.after(150, self.poll)
