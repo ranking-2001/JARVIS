@@ -195,7 +195,7 @@ class LocalChat:
 
 
 def local_data_dir():
-    return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "JarvisShadelight"
+    return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "JarvisShadelight10"
 
 class LocalStore:
     """Explicit memories and reminder queue. Private text protected with Windows DPAPI.

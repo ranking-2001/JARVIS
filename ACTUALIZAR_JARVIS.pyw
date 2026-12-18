@@ -55,8 +55,8 @@ def validate_root(root):
     temp = Path(tempfile.gettempdir()).resolve()
     if root == temp or temp in root.parents:
         raise RuntimeError("Selecciona la carpeta extraída, no una carpeta temporal.")
-    if not (root / "JARVIS_LOCAL.pyw").is_file() or not (root / "ui.py").is_file():
-        raise RuntimeError("Selecciona la carpeta existente de JARVIS 7.0 (la que contiene JARVIS_LOCAL.pyw).")
+    if not (root/"core/runtime10.py").is_file() or not (root / "JARVIS_LOCAL.pyw").is_file() or not (root / "ui.py").is_file():
+        raise RuntimeError("Selecciona la carpeta existente de JARVIS 10.0 (la que contiene JARVIS_LOCAL.pyw).")
     return root
 
 def target(root, relative):
@@ -115,7 +115,7 @@ def update(root):
                 if git_hash(src.read_bytes()) != entries[relative]["sha"]:
                     raise RuntimeError("No coincide el código que se va a probar.")
             events.put(("status", "Ejecutando pruebas del motor antes de instalar…"))
-            result = subprocess.run([str(exe), "-m", "unittest", "-v", "test_local_chat"],
+            result = subprocess.run([str(exe), "-m", "unittest", "-v", "test_local_chat", "test_runtime10"],
                 cwd=stage, capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=60, creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
             if result.returncode:
@@ -272,12 +272,12 @@ def build_center(manager, root, *, version, startup_enabled):
 
     hero = card(body)
     hero.pack(fill='x',pady=(0,10))
-    label(hero,'NUEVA GENERACIÓN  /  9.0',size=10,color=CYAN,bold=True).pack(fill='x')
+    label(hero,'NUEVA GENERACIÓN  /  10.0',size=10,color=CYAN,bold=True).pack(fill='x')
     label(hero,'Tu asistente, en evolución',size=19,bold=True).pack(fill='x',pady=(4,3))
-    desc = label(hero,'Abre JARVIS 8 con la interfaz de Shadelight. Se conserva tu instalación anterior.',color=MUTED,wraplength=560)
+    desc = label(hero,'Abre JARVIS 10 con la interfaz de Shadelight. Se conserva tu instalación anterior.',color=MUTED,wraplength=560)
     desc.pack(fill='x',pady=(0,12))
     hero.bind('<Configure>',lambda e:desc.configure(wraplength=max(220,e.width-36)))
-    button(hero,'Abrir JARVIS 8',manager.launch,True).pack(fill='x')
+    button(hero,'Abrir JARVIS 10',manager.launch,True).pack(fill='x')
     for heading, hint, actions in GROUPS:
         group=card(body)
         group.pack(fill='x',pady=(0,10))
@@ -306,7 +306,7 @@ def build_center(manager, root, *, version, startup_enabled):
 
 # Adaptation of the earlier JARVIS desktop center to the ZIP installation.
 # The same visible center is used for launch, updates, backups and restart.
-PREF = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "JarvisShadelight" / "installation.json"
+PREF = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "JarvisShadelight10" / "installation.json"
 
 def installed_root():
     here = Path(__file__).resolve().parent
@@ -340,7 +340,7 @@ class Manager:
         self.proc = None
         self.updating = False
         self.status = tk.StringVar(value="Preparado · Micrófono apagado")
-        build_center(self, root, version="9.0 · SHADELIGHT", startup_enabled=lambda: False)
+        build_center(self, root, version="10.0 · LOCAL", startup_enabled=lambda: False)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.controls()
         self.root.after(150, self.poll)
@@ -360,7 +360,7 @@ class Manager:
     def choose(self):
         if self.updating or self.proc:
             return
-        value = filedialog.askdirectory(title="Elige la carpeta de JARVIS 7 que ya tienes instalada")
+        value = filedialog.askdirectory(title="Elige la carpeta de JARVIS 10 que ya tienes instalada")
         if not value:
             return
         try:
@@ -476,7 +476,7 @@ class Manager:
         code=(
             "import sys, subprocess; from pathlib import Path; import win32com.client; "
             "shell=win32com.client.Dispatch('WScript.Shell'); "
-            "path=Path(shell.SpecialFolders('Desktop'))/'JARVIS 8 - Centro de control.lnk'; "
+            "path=Path(shell.SpecialFolders('Desktop'))/'JARVIS 10 - Centro de control.lnk'; "
             "assert not path.exists(), 'Ya existe el acceso directo'; "
             "link=shell.CreateShortcut(str(path)); link.TargetPath=sys.argv[1]; "
             "link.Arguments=subprocess.list2cmdline([sys.argv[2]]); "
@@ -495,7 +495,7 @@ class Manager:
             return
         import winreg
         key_path=r"Software\Microsoft\Windows\CurrentVersion\Run"
-        name="JarvisShadelightCenter"
+        name="JarvisShadelight10Center"
         exe=self.folder/".venv-local"/"Scripts"/"pythonw.exe"
         script=self.folder/"ACTUALIZAR_JARVIS.pyw"
         if not exe.is_file() or not script.is_file():

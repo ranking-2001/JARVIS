@@ -9,3 +9,6 @@ Base 9.0 eb98b89. Solo la entrada local JARVIS_LOCAL.pyw. Se conserva VERSION de
 
 ## Fase 3
 99 pruebas superadas y sesión HTTPS real en interfaz privada con certificado temporal verificado, credencial incorrecta rechazada, solicitud, bloqueo de segunda solicitud, respuesta y revocación. JS validado con Node. Nuevos controles de volumen y ventanas de VS Code y GitHub Desktop, destino de búsqueda elegido por usuario, recordatorios por grupos de días, preferencias explícitas por clave, advertencia de citas duplicadas, conservación del final del borrador y recorte de pantalla antes de confirmar. Quedan navegador de teléfono físico, controles Win32 y prueba visual con modelo multimodal. Siguiente fase, empaquetado.
+
+## Fase 4
+NSIS compilado. Comprobados PE gráfico, archivo 7-Zip, 23 archivos extraídos idénticos y 99 pruebas del contenido extraído. HUD extraído arrancado en Qt offscreen. Falta ejecutar el instalador en Windows, comprobar los accesos, DPAPI, actualizaciones, reparación y desinstalación. El perfil 10 se almacena separado de 9.0. No hay migración automática. El actualizador exige CI verde y archivos de la edición 10. Pendiente comprobar CI remota y descarga.
