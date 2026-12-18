@@ -77,7 +77,8 @@ jobs:
             $p = Start-Process $exe -ArgumentList '/S' -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "Setup failed $phase" }
             $actual = Join-Path $dir 'core/runtime10.py'
-            if ((Get-FileHash $actual).Hash -ne (Get-FileHash core/runtime10.py).Hash) { throw 'Payload mismatch' }
+            python -c "from build10 import FILES; import pathlib,subprocess,sys; root=pathlib.Path(sys.argv[1]); bad=[f for f in FILES if (root/f).read_bytes()!=subprocess.check_output(['git','show','HEAD:'+f])]; print('Payload discrepancies',bad); sys.exit(bool(bad))" $dir
+            if ($LASTEXITCODE) { throw 'Payload mismatch' }
             if ($phase -eq 'install') { Remove-Item $actual }
           }
           Push-Location $dir

@@ -15,3 +15,6 @@ NSIS compilado. Comprobados PE gráfico, archivo 7-Zip, 23 archivos extraídos i
 
 ## Fase 5
 GitHub Actions 50252619168 de la revisión 5d6bf7f completó núcleo Linux y Windows, DPAPI y HUD Qt sin pantalla. Se agregó preparación voluntaria de Ollama y Qwen 3B al asistente, manual LOCAL.md y prueba de instalación, reparación y desinstalación NSIS en un ejecutor desechable. El paquete actualizado vuelve a superar extracción, comparación, HUD y 99 pruebas en Linux. Comprobar el resultado de la nueva ejecución en GitHub Actions antes de considerar verificado NSIS en Windows.
+
+## Diagnóstico de CI
+50252754879 instaló el EXE en Windows pero falló al comparar runtime10.py con el árbol de trabajo. El ejecutor puede convertir LF en CRLF. Se sustituye la comparación por una más estricta de los 23 archivos contra bytes del commit con git show. Se mantiene la comprobación SHA-256 del EXE. Pendiente el resultado de reparación y desinstalación.
