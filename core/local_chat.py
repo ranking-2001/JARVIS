@@ -718,7 +718,7 @@ def read_extension(path):
 
 
 # Preferences contain no secrets, microphone permissions or private notes.
-PREF_DEFAULTS={"model":"","voice":True,"neural":False,"avatar":False,"light":False,"input_name":"","output_name":"","language":"es","auto_model":False,"provider":"ollama","stream_voice":True,"arc_core":True,"quiet_start":"","quiet_end":"","briefing":False,"piper_output":"","voice_volume":"100","accent":"#00d4ff","hud_fps":"30"}
+PREF_DEFAULTS={"model":"","voice":True,"neural":False,"avatar":False,"light":False,"input_name":"","output_name":"","language":"es","auto_model":False,"provider":"ollama","stream_voice":True,"arc_core":True,"quiet_start":"","quiet_end":"","briefing":False,"piper_output":"","voice_volume":"100","accent":"#00d4ff","hud_fps":"30","sapi_voice":"","sapi_rate":"-1","mic_threshold":"0.012"}
 def normalize_preferences(data):
     data=data if isinstance(data,dict) else {}
     result=dict(PREF_DEFAULTS)
@@ -734,6 +734,12 @@ def normalize_preferences(data):
         result["voice_volume"]=str(max(0,min(100,int(result["voice_volume"]))))
     except ValueError:
         result["voice_volume"]="100"
+    try:
+        result["sapi_rate"]=str(max(-5,min(5,int(result["sapi_rate"]))))
+    except ValueError:
+        result["sapi_rate"]="-1"
+    if result["mic_threshold"] not in ("0.008","0.012","0.02","0.035"):
+        result["mic_threshold"]="0.012"
     if not re.fullmatch(r"#[0-9a-fA-F]{6}",result["accent"]): result["accent"]="#00d4ff"
     if result["hud_fps"] not in ("15","30","45","60"): result["hud_fps"]="30"
     if not valid_quiet_hours(result["quiet_start"],result["quiet_end"]):
@@ -1721,3 +1727,47 @@ def reference_text(sources):
     for s in sources:
         lines.append(f"[{s['id']}] {s['title']}\n{s['text'][:1500]}\n{s['url']}")
     return "\n\n".join(lines)
+
+
+class BargeCapture:
+    """Bounded PCM frames in memory only, owned by a single microphone worker."""
+    def __init__(self,detector=None,pre_frames=12,max_frames=200,silence_frames=17,threshold=.012):
+        from collections import deque
+        self.detector=detector or BargeDetector()
+        self.pre=deque(maxlen=pre_frames)
+        self.frames=[]
+        self.max_frames=max_frames
+        self.silence_frames=silence_frames
+        self.threshold=threshold
+        self.active=False
+        self.finished=False
+        self.quiet=0
+
+    def feed(self,frame,rms,echo=False):
+        if self.finished:
+            return "end"
+        if not self.active:
+            if echo:
+                self.pre.clear()
+                self.detector.feed(0.)
+                return "waiting"
+            self.pre.append(frame)
+            if not self.detector.feed(rms):
+                return "waiting"
+            self.active=True
+            self.frames=list(self.pre)
+            self.pre.clear()
+            return "start"
+        self.frames.append(frame)
+        self.quiet=self.quiet+1 if rms<self.threshold else 0
+        if self.quiet>=self.silence_frames or len(self.frames)>=self.max_frames:
+            self.finished=True
+            return "end"
+        return "speech"
+
+    def take(self):
+        frames=self.frames if self.active and self.finished else []
+        self.frames=[]
+        self.pre.clear()
+        self.finished=True
+        return frames

@@ -1,4 +1,4 @@
-# JARVIS 8.6 — edición local de Shadelight (preview)
+# JARVIS 8.7 — edición local de Shadelight (preview)
 
 Adaptación personal no comercial de Shadelight JARVIS MARK IX, derivado de FatihMakes. Se mantienen los créditos y las condiciones CC BY-NC 4.0 de LICENSE y NOTICE.md. La rama main original no se modifica.
 
@@ -66,6 +66,10 @@ Inspirada en los contratos de `providers/base.py`, `providers/engine_pipeline.py
 - Búsquedas públicas explícitas aisladas de historial y notas. Noticias y extractos se presentan directamente, y la investigación por fases conserva las citas comprobadas. Se refuerza el tratamiento de los datos como referencias no confiables y la identificación de entidades en el prompt.
 - Multimedia mediante cuatro teclas estándar del sistema; no se comprueba la reproducción ni se modifica el volumen de aplicaciones. No se simula éxito.
 - No se añaden dependencias ni se cambia el modelo elegido.
+
+## Integración MARK 58 (8.7)
+- Selector de voces SAPI instaladas, ritmo de voz y sensibilidad del micrófono; opciones persistentes locales, sin persistir autorización del micrófono.
+- Interrupción hablada experimental: después de detectar una nueva intervención en conversación continua y con permiso explícito, detiene la respuesta e intenta conservar en memoria temporal el comienzo y el resto de la frase hasta detectar silencio (máximo ocho segundos). El siguiente turno usa la frase capturada. No archiva audio. Sigue sin ser dúplex completo ni cancelación de eco avanzada; necesita auriculares y pruebas con micrófono real.
 
 ## Validación
 Las comprobaciones de GitHub Actions cubren sintaxis, lógica del núcleo, arranque y cierre del HUD offscreen y DPAPI en Windows. Las pruebas de modelo usan respuestas simuladas. El historial de resultados está en la pestaña Actions del repositorio. La edición sigue siendo una preview: no se han probado SAPI, Piper, Whisper, cámara, Ollama real ni hardware del usuario.

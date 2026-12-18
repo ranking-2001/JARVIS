@@ -18,7 +18,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing, EchoReference, audio_signature, checked_window_layout, format_system_metrics, command_help, SAFE_APPS, safe_app_path, media_key, find_named_window, reference_text, encyclopedia_sources
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing, EchoReference, audio_signature, checked_window_layout, format_system_metrics, command_help, SAFE_APPS, safe_app_path, media_key, find_named_window, reference_text, encyclopedia_sources, BargeCapture
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -45,7 +45,7 @@ def main():
     upstream.MainWindow._init_dictado = lambda self, cfg: None
     hud = upstream.JarvisUI("face.png")
     window = hud._win
-    window.setWindowTitle("JARVIS 8.6 · MARK IX | Voz local (preview)")
+    window.setWindowTitle("JARVIS 8.7 · MARK IX | Voz local (preview)")
     prefs=load_preferences()
     old_palette=upstream.current_palette()
     if upstream.apply_ui_accent(prefs["accent"]):
@@ -149,6 +149,7 @@ def main():
     barge={"enabled":False}
     repeat_wake={"enabled":False}
     barge_hit=threading.Event()
+    barge_pending=queue.Queue(maxsize=1)
     echo=EchoReference()
     piper_device={"index":None}
     permissions = PermissionSet()
@@ -176,7 +177,7 @@ def main():
     gaming_mode(prefs["light"])
     def save_current_preferences():
         try:
-            save_preferences({"model":selected["model"],"voice":voice.isChecked(),"neural":neural.isChecked(),"avatar":avatar.isChecked(),"light":gaming.isChecked(),"input_name":input_device.currentText() if input_device.currentData() is not None else "","output_name":output_device.currentText() if output_device.currentData() is not None else "","language":recognizer["language"],"auto_model":prefs["auto_model"],"provider":selected["provider"],"stream_voice":stream_voice.isChecked(),"arc_core":arc.isChecked(),"quiet_start":prefs["quiet_start"],"quiet_end":prefs["quiet_end"],"briefing":prefs["briefing"],"piper_output":prefs["piper_output"],"voice_volume":prefs["voice_volume"],"accent":prefs["accent"],"hud_fps":prefs["hud_fps"]})
+            save_preferences({"model":selected["model"],"voice":voice.isChecked(),"neural":neural.isChecked(),"avatar":avatar.isChecked(),"light":gaming.isChecked(),"input_name":input_device.currentText() if input_device.currentData() is not None else "","output_name":output_device.currentText() if output_device.currentData() is not None else "","language":recognizer["language"],"auto_model":prefs["auto_model"],"provider":selected["provider"],"stream_voice":stream_voice.isChecked(),"arc_core":arc.isChecked(),"quiet_start":prefs["quiet_start"],"quiet_end":prefs["quiet_end"],"briefing":prefs["briefing"],"piper_output":prefs["piper_output"],"voice_volume":prefs["voice_volume"],"accent":prefs["accent"],"hud_fps":prefs["hud_fps"],"sapi_voice":prefs["sapi_voice"],"sapi_rate":prefs["sapi_rate"],"mic_threshold":prefs["mic_threshold"]})
         except OSError as exc:
             hud.write_log("ERR: Preferencias: "+str(exc)[:100])
     def finish_ui():
@@ -187,7 +188,7 @@ def main():
         for widget in (mic, model, provider, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled, stream_voice):
             widget.setEnabled(True)
         hud.set_state("SLEEPING")
-        window.setWindowTitle("JARVIS 8.6 · MARK IX | Voz local (preview)")
+        window.setWindowTitle("JARVIS 8.7 · MARK IX | Voz local (preview)")
     signals.finished.connect(finish_ui)
 
     def update_models(names):
@@ -270,6 +271,8 @@ def main():
         continuous_on.clear()
         wake_on.clear()
         cancelled.set()
+        try: barge_pending.get_nowait()
+        except queue.Empty: pass
         hud.write_log("SYS: Conversación detenida. El micrófono se cerrará; la petición en curso no se mostrará.")
     stop.clicked.connect(interrupt)
     hud.on_interrupt = interrupt
@@ -309,23 +312,38 @@ def main():
         signals.audio_level.emit(0.0)
         signals.mouth_shape.emit((1.0,1.0))
 
-    def monitor_barge(done):
+    def monitor_barge(done,abort):
         try:
             import sounddevice as sd
-            detector=BargeDetector()
+            threshold=float(prefs["mic_threshold"])
+            capture=BargeCapture(threshold=threshold)
             with sd.InputStream(samplerate=16000,channels=1,dtype="float32",blocksize=640,device=selected["input"]) as stream:
-                while not done.is_set() and not cancelled.is_set() and not stopping.is_set() and not hud.muted:
+                while not abort.is_set() and not cancelled.is_set() and not stopping.is_set() and not hud.muted and continuous_on.is_set():
+                    if done.is_set() and not capture.active:
+                        return
                     block,overflow=stream.read(640)
+                    block=block.reshape(-1).copy()
                     rms=float(np.sqrt(np.mean(block*block)))
-                    if speech["neural"] and not game["on"] and echo.matches(*audio_signature(block,16000)):
-                        detector.feed(0.)
-                        continue
-                    if detector.feed(rms):
+                    is_echo=not capture.active and speech["neural"] and not game["on"] and echo.matches(*audio_signature(block,16000))
+                    if done.is_set() and not capture.active:
+                        return
+                    state=capture.feed(block,rms,echo=is_echo)
+                    if state=="start":
                         barge_hit.set()
+                    if capture.active:
+                        signals.audio_level.emit(min(1.,rms*5))
+                    if state=="end":
+                        if not abort.is_set() and not cancelled.is_set() and not stopping.is_set() and not hud.muted and continuous_on.is_set():
+                            frames=capture.take()
+                            if frames:
+                                try: barge_pending.put_nowait(np.concatenate(frames))
+                                except queue.Full: pass
                         return
         except Exception as exc:
             if not stopping.is_set():
                 hud.write_log("SYS: Interrupción por voz no disponible: "+str(exc)[:120])
+        finally:
+            signals.audio_level.emit(0.)
 
     def speak(text):
         barge_hit.clear()
@@ -333,18 +351,22 @@ def main():
         if not speech["enabled"] or cancelled.is_set() or stopping.is_set():
             return
         done=threading.Event()
+        abort=threading.Event()
         monitor=None
         if barge["enabled"] and continuous_on.is_set() and not hud.muted:
-            monitor=threading.Thread(target=monitor_barge,args=(done,),daemon=True)
+            monitor=threading.Thread(target=monitor_barge,args=(done,abort),daemon=True,name="BargeCapture")
             monitor.start()
         try:
             speak_impl(text)
         finally:
             done.set()
             if monitor:
-                monitor.join(2)
+                monitor.join(9 if barge_hit.is_set() else 1)
+                if monitor.is_alive():
+                    abort.set()
+                    monitor.join(1)
             if barge_hit.is_set() and not cancelled.is_set():
-                hud.write_log("SYS: Voz interrumpida. Puedes repetir tu petición ahora.")
+                hud.write_log("SYS: Voz interrumpida. "+("Procesando la nueva petición." if not barge_pending.empty() else "No se pudo capturar la petición completa; vuelve a hablar."))
             barge_hit.clear()
 
     def speak_impl(text):
@@ -371,15 +393,20 @@ def main():
                             speaker.AudioOutput = token
                             break
                 speaker.Volume = int(prefs["voice_volume"])
-                speaker.Rate = -1
-                for token in speaker.GetVoices():
-                    try:
-                        languages = token.GetAttribute("Language").split(";")
-                        if any((int(lang.strip(), 16) & 0x3ff) == 0x0a for lang in languages if lang.strip()):
-                            speaker.Voice = token
-                            break
-                    except Exception:
-                        continue
+                speaker.Rate = int(prefs["sapi_rate"])
+                voices=list(speaker.GetVoices())
+                wanted=next((v for v in voices if v.Id==prefs["sapi_voice"]),None)
+                if wanted is not None:
+                    speaker.Voice=wanted
+                else:
+                    for token in voices:
+                        try:
+                            languages = token.GetAttribute("Language").split(";")
+                            if any((int(lang.strip(), 16) & 0x3ff) == 0x0a for lang in languages if lang.strip()):
+                                speaker.Voice = token
+                                break
+                        except Exception:
+                            continue
                 hud.write_log("SYS: Voz de Windows: " + speaker.Voice.GetDescription())
                 if cancelled.is_set():
                     return
@@ -404,8 +431,15 @@ def main():
             recognizer["engine"] = WhisperSTT("base", recognizer["language"])
         if cancelled.is_set() or stopping.is_set():
             return ""
+        try:
+            interrupted=barge_pending.get_nowait()
+        except queue.Empty:
+            interrupted=None
+        if interrupted is not None and continuous_on.is_set() and not hud.muted:
+            hud.set_state("THINKING")
+            return recognizer["engine"].transcribe(interrupted).strip()
         hud.set_state("LISTENING")
-        gate = VoiceGate()
+        gate = VoiceGate(threshold=float(prefs["mic_threshold"]))
         frames = []
         lead = deque(maxlen=8)
         # 40 ms frames, up to 10 seconds waiting and 30 seconds speaking.
@@ -725,6 +759,8 @@ def main():
         finally:
             continuous_on.clear()
             wake_on.clear()
+            try: barge_pending.get_nowait()
+            except queue.Empty: pass
             hud.set_state("SLEEPING" if hud.muted else "LISTENING")
             busy.release()
             signals.finished.emit()
@@ -1638,6 +1674,32 @@ def main():
         save_current_preferences()
         hud.write_log("SYS: Resumen al abrir "+("activado" if prefs["briefing"] else "desactivado")+". Solo datos locales.")
 
+    def sapi_settings():
+        try:
+            import pythoncom
+            import win32com.client
+            pythoncom.CoInitialize()
+            try:
+                speaker=win32com.client.Dispatch("SAPI.SpVoice")
+                rows=[(v.GetDescription(),v.Id) for v in speaker.GetVoices()]
+            finally:
+                pythoncom.CoUninitialize()
+            labels=["Automática (español si está instalada)"]+[f"{i+1}. {name}" for i,(name,_) in enumerate(rows)]
+            idx=next((i+1 for i,(_,token) in enumerate(rows) if token==prefs["sapi_voice"]),0)
+            choice,ok=QInputDialog.getItem(window,"Voz de Windows","Voces instaladas:",labels,idx,False)
+            if not ok: return
+            index=labels.index(choice)
+            prefs["sapi_voice"]=rows[index-1][1] if index else ""
+            rate,ok=QInputDialog.getInt(window,"Velocidad de voz","Ritmo SAPI (-5 lento, +5 rápido):",int(prefs["sapi_rate"]),-5,5)
+            if ok: prefs["sapi_rate"]=str(rate)
+            thresholds={"Muy sensible":"0.008","Normal":"0.012","Ruido moderado":"0.02","Ruido alto":"0.035"}
+            choice,ok=QInputDialog.getItem(window,"Sensibilidad del micrófono","Umbral de inicio de voz:",list(thresholds),list(thresholds.values()).index(prefs["mic_threshold"]),False)
+            if ok: prefs["mic_threshold"]=thresholds[choice]
+            save_current_preferences()
+            hud.write_log("SYS: Voz de Windows y sensibilidad guardadas. Usa Probar voz para comprobar el resultado.")
+        except Exception as exc:
+            QMessageBox.warning(window,"Voz de Windows",str(exc)[:180])
+
     def audio_settings():
         try:
             import sounddevice as sd
@@ -1729,7 +1791,7 @@ def main():
         if barge["enabled"]:
             barge["enabled"]=False
             hud.write_log("SYS: Interrupción por voz desactivada.")
-        elif QMessageBox.question(window,"Interrupción por voz (experimental)","¿Activarla solo en esta sesión? Utiliza auriculares para evitar eco. El micrófono detectará sonido mientras JARVIS habla en conversación continua, sin guardar grabaciones. Si detecta voz, detendrá la respuesta y podrás repetir tu petición.")==QMessageBox.StandardButton.Yes:
+        elif QMessageBox.question(window,"Interrupción por voz (experimental)","¿Activarla solo en esta sesión? Utiliza auriculares para evitar eco. El micrófono detectará sonido mientras JARVIS habla en conversación continua, sin guardar grabaciones. Si detecta voz, intentará capturar tu nueva petición durante un máximo de ocho segundos en memoria temporal, sin guardarla en disco.")==QMessageBox.StandardButton.Yes:
             barge["enabled"]=True
             hud.write_log("SYS: Interrupción por voz activa con auriculares.")
 
@@ -1768,7 +1830,7 @@ def main():
         ("Documentos y visión",[("Analizar documento / PDF / Word",document), ("Preparar lector PDF",prepare_pdf), ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot), ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera)]),
         ("Windows y archivos",[("Órdenes de voz y texto",show_command_help),("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app), ("Control de ventanas abiertas",window_control), ("Dividir pantalla",arrange_window), ("Diagnóstico GPU y sensores",hardware_report), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy)]),
         ("Multimedia",[("Reproducir/pausar",lambda:media_menu("reproduce o pausa")),("Siguiente pista",lambda:media_menu("siguiente pista")),("Pista anterior",lambda:media_menu("pista anterior")),("Detener reproducción",lambda:media_menu("deten la reproduccion"))]),
-        ("Voz y modelos",[("Recomendar modelo local",recommend_model), ("Probar motor local",engine_test), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Volumen y salida Piper",audio_settings), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]),
+        ("Voz y modelos",[("Recomendar modelo local",recommend_model), ("Probar motor local",engine_test), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Volumen y salida Piper",audio_settings), ("Voz Windows, ritmo y sensibilidad",sapi_settings), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]),
         ("Interfaz y seguridad",[("Personalizar HUD",hud_settings), ("Centro de permisos",permissions_panel), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile)]),
     ]:
         section=menu.addMenu(category)

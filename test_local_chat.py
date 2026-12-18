@@ -639,5 +639,48 @@ class ExpandedDirectToolTests(unittest.TestCase):
         self.assertIn("no garantizan",result)
         with self.assertRaises(RuntimeError): reference_text([])
 
+class BargeCaptureTests(unittest.TestCase):
+    def test_interruption_preserves_start_and_ends_on_silence(self):
+        from core.local_chat import BargeCapture,BargeDetector
+        capture=BargeCapture(BargeDetector(calibration_frames=2,required_frames=2,floor=.03),pre_frames=4,silence_frames=2)
+        for i,rms in enumerate((.001,.001,.1)):
+            self.assertEqual(capture.feed(i,rms),"waiting")
+        self.assertEqual(capture.feed(3,.1),"start")
+        self.assertEqual(capture.feed(4,.1),"speech")
+        self.assertEqual(capture.feed(5,0.),"speech")
+        self.assertEqual(capture.feed(6,0.),"end")
+        self.assertEqual(capture.take(),list(range(7)))
+        self.assertEqual(capture.take(),[])
+
+    def test_echo_not_collected_and_no_false_activation(self):
+        from core.local_chat import BargeCapture,BargeDetector
+        capture=BargeCapture(BargeDetector(calibration_frames=2,required_frames=2))
+        for i in range(10):
+            self.assertEqual(capture.feed(i,.2,echo=True),"waiting")
+        self.assertFalse(capture.active)
+        self.assertEqual(capture.take(),[])
+
+    def test_limit_and_incomplete_capture_discard(self):
+        from core.local_chat import BargeCapture,BargeDetector
+        capture=BargeCapture(BargeDetector(calibration_frames=1,required_frames=1),pre_frames=2,max_frames=4)
+        capture.feed(0,.001)
+        self.assertEqual(capture.feed(1,.2),"start")
+        self.assertEqual(capture.take(),[])
+        capture=BargeCapture(BargeDetector(calibration_frames=1,required_frames=1),pre_frames=2,max_frames=4)
+        capture.feed(0,.001)
+        capture.feed(1,.2)
+        capture.feed(2,.2)
+        self.assertEqual(capture.feed(3,.2),"end")
+        self.assertEqual(len(capture.take()),4)
+
+    def test_voice_preferences_clamp_and_no_permission(self):
+        from core.local_chat import normalize_preferences
+        p=normalize_preferences({"sapi_voice":"installed","sapi_rate":"999","mic_threshold":"untrusted","microphone":True})
+        self.assertEqual(p["sapi_voice"],"installed")
+        self.assertEqual(p["sapi_rate"],"5")
+        self.assertEqual(p["mic_threshold"],"0.012")
+        self.assertNotIn("microphone",p)
+        self.assertEqual(normalize_preferences({"sapi_rate":"-3","mic_threshold":"0.02"})["mic_threshold"],"0.02")
+
 if __name__ == "__main__":
     unittest.main()
