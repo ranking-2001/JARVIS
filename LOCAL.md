@@ -1,4 +1,4 @@
-# JARVIS 8.9 — edición local de Shadelight (preview)
+# JARVIS 9.0 — edición local de Shadelight (preview)
 
 Adaptación personal no comercial de Shadelight JARVIS MARK IX, derivado de FatihMakes. Se mantienen los créditos y las condiciones CC BY-NC 4.0 de LICENSE y NOTICE.md. La rama main original no se modifica.
 
@@ -81,6 +81,12 @@ Inspirada en los contratos de `providers/base.py`, `providers/engine_pipeline.py
 - Diagnóstico de los cuatro motores locales en loopback y candidatos según RAM disponible (estimaciones conservadoras, no mediciones reales de rendimiento). No cambia ni instala modelos.
 - Visión de pantalla con elección de monitor, captura individual autorizada, previsualización, confirmación y reducción de tamaño antes de inferencia. No hay vigilancia continua ni grabación.
 - Ordenación de referencias por título exacto y el ranking de la API; las coincidencias dudosas siguen requiriendo revisión.
+
+## Integración MARK 58 (9.0)
+- Selector inteligente local: cuando una petición directa en español no coincide con las órdenes deterministas, y empieza con una fórmula explícita de solicitud, el modelo puede proponer una herramienta de un catálogo restringido.
+- La propuesta JSON pasa por validación estricta de campos, operaciones, aplicaciones y consultas; las consultas públicas deben ser fragmentos textuales del mensaje original. Nunca se autoriza una acción desde una salida de modelo. Se muestra la petición original y la propuesta al usuario para confirmación individual. No se incluyen comandos de terminal, acciones administrativas, notas ni recordatorios en el catálogo del modelo.
+- La selección inteligente puede desactivarse desde Herramientas, y no está activa en modo ligero. El clasificador usa una conversación aislada, sin notas, contexto anterior, imágenes ni herramientas.
+- La tasa de selección del modelo no está medida sobre peticiones reales; las pruebas cubren el validador con respuestas simuladas, no garantizan la precisión de un modelo instalado.
 
 ## Validación
 Las comprobaciones de GitHub Actions cubren sintaxis, lógica del núcleo, arranque y cierre del HUD offscreen y DPAPI en Windows. Las pruebas de modelo usan respuestas simuladas. El historial de resultados está en la pestaña Actions del repositorio. La edición sigue siendo una preview: no se han probado SAPI, Piper, Whisper, cámara, Ollama real ni hardware del usuario.

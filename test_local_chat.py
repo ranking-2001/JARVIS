@@ -786,5 +786,47 @@ class VisualAndEngineTests(unittest.TestCase):
         from core.local_chat import local_intent
         self.assertEqual(local_intent("Jarvis, ¿qué hora es?"),"time")
 
+class SmartProposalTests(unittest.TestCase):
+    def test_smart_proposal_only_explicit_direct_request(self):
+        from core.local_chat import should_propose_tool,propose_tool
+        for request in ("Quiero que me abras Paint", "Jarvis, ¿podrías poner Word a la izquierda?", "Necesito que investigues Getafe CF"):
+            self.assertTrue(should_propose_tool(request))
+        for request in ("Qué es Paint", "Explica cómo abrir Paint", 'Quiero que expliques "abre Paint"', ""):
+            self.assertFalse(should_propose_tool(request))
+        self.assertIsNone(propose_tool("Qué es Paint",lambda _:self.fail("must not call model")))
+
+    def test_validate_only_exact_catalog_fields(self):
+        from core.local_chat import validate_tool_proposal
+        user="Quiero que me abras Paint"
+        self.assertEqual(validate_tool_proposal('{"kind":"app","name":"Paint"}',user),{"kind":"app","name":"Paint"})
+        for raw in ('{"kind":"app","name":"cmd.exe"}','{"kind":"shell","command":"whoami"}',
+                    '{"kind":"app","name":"Paint","extra":"untrusted"}','{"kind":"window","name":"family link","operation":"minimize"}',
+                    '{"kind":"media","operation":"arbitrary"}','{"kind":"note","text":"private"}',
+                    '{"kind":"app","name":["Paint"]}', 'not json','null'):
+            with self.subTest(raw=raw):
+                self.assertIsNone(validate_tool_proposal(raw,user))
+
+    def test_queries_must_be_verbatim_public_fragment(self):
+        from core.local_chat import validate_tool_proposal
+        user="Necesito que investigues Getafe CF"
+        self.assertEqual(validate_tool_proposal('{"kind":"research","query":"Getafe CF"}',user),{"kind":"research","query":"Getafe CF"})
+        self.assertIsNone(validate_tool_proposal('{"kind":"research","query":"Atlético de Madrid"}',user))
+        self.assertIsNone(validate_tool_proposal('{"kind":"browser_search","query":"Getafe CF y otros"}',user))
+
+    def test_model_only_returns_proposal_not_execution(self):
+        from core.local_chat import propose_tool,action_description
+        calls=[]
+        result=propose_tool("Quiero que me abras Paint",lambda prompt:(calls.append(prompt) or '{"kind":"app","name":"Paint"}'))
+        self.assertEqual(len(calls),1)
+        self.assertIn("No ejecutes nada",calls[0])
+        self.assertEqual(action_description(result),"Abrir Paint")
+        self.assertIsNone(propose_tool("Quiero que me abras Paint",lambda _: "Abrir Paint"))
+
+    def test_default_and_toggle_smart_routes(self):
+        from core.local_chat import normalize_preferences
+        self.assertTrue(normalize_preferences({})["smart_routes"])
+        self.assertFalse(normalize_preferences({"smart_routes":False})["smart_routes"])
+        self.assertTrue(normalize_preferences({"smart_routes":"false"})["smart_routes"])
+
 if __name__ == "__main__":
     unittest.main()

@@ -718,7 +718,7 @@ def read_extension(path):
 
 
 # Preferences contain no secrets, microphone permissions or private notes.
-PREF_DEFAULTS={"model":"","voice":True,"neural":False,"avatar":False,"light":False,"input_name":"","output_name":"","language":"es","auto_model":False,"provider":"ollama","stream_voice":True,"arc_core":True,"quiet_start":"","quiet_end":"","briefing":False,"piper_output":"","voice_volume":"100","accent":"#00d4ff","hud_fps":"30","sapi_voice":"","sapi_rate":"-1","mic_threshold":"0.012"}
+PREF_DEFAULTS={"model":"","voice":True,"neural":False,"avatar":False,"light":False,"input_name":"","output_name":"","language":"es","auto_model":False,"provider":"ollama","stream_voice":True,"arc_core":True,"quiet_start":"","quiet_end":"","briefing":False,"piper_output":"","voice_volume":"100","accent":"#00d4ff","hud_fps":"30","sapi_voice":"","sapi_rate":"-1","mic_threshold":"0.012","smart_routes":True}
 def normalize_preferences(data):
     data=data if isinstance(data,dict) else {}
     result=dict(PREF_DEFAULTS)
@@ -1883,3 +1883,63 @@ def format_engine_report(rows,free_gb):
         if row["recommended"]:
             lines.append("Candidato: "+row["recommended"])
     return "\n\n".join(lines)
+
+
+# A model may propose an explicitly authorized catalog action, but it never executes it.
+MODEL_PROPOSAL_KINDS=("app","media","window","layout","mode","research","news","verified_research","browser_search")
+
+def should_propose_tool(text):
+    if not isinstance(text,str) or not 1<=len(text)<=500 or any(x in text for x in ('"', "«", "»", "`")):
+        return False
+    value=re.sub(r"^(?:oye\s+)?(?:jarvis|yarvis|yárvis),?\s+","",text.strip(),count=1,flags=re.I)
+    value=re.sub(r"^por favor,?\s+","",value,count=1,flags=re.I)
+    return bool(re.match(r"¿?(?:quiero que |necesito que |me gustar[ií]a que |puedes |podr[ií]as |me puedes |haz que )",value,re.I))
+
+def proposal_prompt(text):
+    catalog={
+        "app":{"name":list(SAFE_APPS)},
+        "media":{"operation":list(MEDIA_KEYS)},
+        "window":{"name":list(WINDOW_TARGETS),"operation":list(WINDOW_VERBS.values())},
+        "layout":{"name":list(WINDOW_TARGETS),"operation":["left","right"]},
+        "mode":{"name":list(MODE_ALIASES.values())},
+        **{kind:{"query":"fragmento textual literal del mensaje, consulta pública de hasta 180 caracteres"}
+           for kind in ("research","news","verified_research","browser_search")}
+    }
+    return ("Clasifica la intención explícita de esta petición directa. No ejecutes nada. "
+            "Devuelve solamente JSON con kind y exactamente los campos de su catálogo, o null si no hay una orden clara. "
+            "No propongas herramientas por menciones, citas, ejemplos, dudas sobre cómo hacer algo o solicitudes de acciones no admitidas. "
+            "No inventes consultas; copia la consulta literal. Catálogo: "+
+            json.dumps(catalog,ensure_ascii=False)+"\nMensaje: "+json.dumps(text,ensure_ascii=False))
+
+def validate_tool_proposal(raw,user_text):
+    if not should_propose_tool(user_text) or not isinstance(raw,str) or len(raw)>1200:
+        return None
+    try:
+        action=json.loads(raw)
+    except (ValueError,TypeError):
+        return None
+    if not isinstance(action,dict) or not all(isinstance(v,str) for v in action.values()):
+        return None
+    kind=action.get("kind")
+    if kind not in MODEL_PROPOSAL_KINDS:
+        return None
+    if kind=="app":
+        ok=set(action)=={"kind","name"} and action["name"] in SAFE_APPS
+    elif kind=="media":
+        ok=set(action)=={"kind","operation"} and action["operation"] in MEDIA_KEYS
+    elif kind in ("window","layout"):
+        allowed=WINDOW_VERBS.values() if kind=="window" else ("left","right")
+        ok=set(action)=={"kind","name","operation"} and action["name"] in WINDOW_TARGETS and action["operation"] in allowed
+    elif kind=="mode":
+        ok=set(action)=={"kind","name"} and action["name"] in MODE_ALIASES.values()
+    else:
+        query=action.get("query","").strip()
+        ok=(set(action)=={"kind","query"} and 1<=len(query)<=180 and
+            query.casefold() in user_text.casefold() and query==action["query"])
+    return dict(action) if ok else None
+
+def propose_tool(text,ask):
+    """Classify isolated direct user text only. No memory, tools, or execution."""
+    if not should_propose_tool(text):
+        return None
+    return validate_tool_proposal(ask(proposal_prompt(text)),text)
