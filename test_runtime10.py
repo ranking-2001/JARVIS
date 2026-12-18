@@ -25,3 +25,23 @@ class Routing(unittest.TestCase):
     def test_audit(self):
         self.assertNotEqual(audit('voz','a'),audit('voz','b'))
         with self.assertRaises(ValueError):audit('modo','\u202etext')
+
+class Audio(unittest.TestCase):
+    def test_echo(self):
+        import numpy as np
+        from core.runtime10 import EchoFilter
+        f=EchoFilter()
+        rng=np.random.default_rng(42)
+        signal=rng.normal(0,.1,4096).astype('f')
+        voice=rng.normal(0,.02,640).astype('f')
+        f.play(signal,16000)
+        mixed=signal[401:1041]*.6+voice
+        residual=f.clean(mixed)
+        self.assertLess(np.linalg.norm(residual-voice),.1*np.linalg.norm(voice))
+        self.assertIs(f.clean(voice),voice)
+        f.reset()
+        self.assertIs(f.clean(mixed),mixed)
+    def test_silence(self):
+        import numpy as np
+        from core.runtime10 import speech_positions
+        self.assertEqual(speech_positions(np.array([1.,1.,0.,0.,1.,1.]),2),[0,None,.5])

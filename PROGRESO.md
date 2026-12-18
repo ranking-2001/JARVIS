@@ -3,3 +3,6 @@ Base 9.0 eb98b89. Solo la entrada local JARVIS_LOCAL.pyw. Se conserva VERSION de
 
 ## Fase 1
 90 pruebas previas. Enrutamiento opcional por petición, presupuesto de RAM, modo ligero con liberación en Ollama, reintento sin mezclar respuestas, revisión de controles ocultos y huella de extensiones declarativas. Se mantienen los cuatro proveedores locales y el filtro de propuestas con confirmación. Falta medir aciertos con modelos y hardware reales. Continuar con audio y panel móvil.
+
+## Fase 2
+96 pruebas superadas en Linux. Cancelación parcial del eco de Piper por correlación temporal y estimación de ganancia a 16 kHz, probada con mezcla sintética de dos señales. Articulación del avatar por tramos sonoros y pausas. Caché con reinicio de detector ligero. Quedan latencia de activación, dúplex sostenido, eco acústico real y ajuste fonético. HUD Qt abierto y cerrado fuera de pantalla en Linux. Los atajos de Windows fallaron en Linux. Prueba real de modelo con selección automática, Qwen 2.5 3B por Ollama devolvió Roma en siete actualizaciones y 23,48 s. Respondió con una frase aunque se pidió solo el nombre. Siguiente fase, controles y dashboard.

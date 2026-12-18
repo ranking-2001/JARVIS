@@ -152,6 +152,7 @@ def main():
     barge_hit=threading.Event()
     barge_pending=queue.Queue(maxsize=1)
     echo=EchoReference()
+    acoustic=runtime10.EchoFilter()
     piper_device={"index":None}
     permissions = PermissionSet()
     copies = CopyUndo()
@@ -300,15 +301,18 @@ def main():
             return
         hud.set_state("SPEAKING")
         samples=samples*(int(prefs["voice_volume"])/100)
+        positions=runtime10.speech_positions(samples)
         with sd.OutputStream(samplerate=sample_rate, channels=1, dtype="float32",device=piper_device["index"]) as output:
             for i in range(0, len(samples), 1024):
                 if cancelled.is_set() or stopping.is_set() or barge_hit.is_set():
                     break
                 block=samples[i:i+1024]
                 if barge["enabled"]:
+                    acoustic.play(block,sample_rate)
                     echo.note(*audio_signature(block,sample_rate))
                 signals.audio_level.emit(min(1.0,float(np.sqrt(np.mean(block*block)))*5))
-                signals.mouth_shape.emit(estimated_mouth_shape(text,i/max(1,len(samples))))
+                pos=positions[i//1024]
+                signals.mouth_shape.emit(estimated_mouth_shape(text,pos) if pos is not None else (1.,.08))
                 output.write(block.reshape(-1,1))
         signals.audio_level.emit(0.0)
         signals.mouth_shape.emit((1.0,1.0))
@@ -323,7 +327,7 @@ def main():
                     if done.is_set() and not capture.active:
                         return
                     block,overflow=stream.read(640)
-                    block=block.reshape(-1).copy()
+                    block=acoustic.clean(block.reshape(-1).copy())
                     rms=float(np.sqrt(np.mean(block*block)))
                     is_echo=not capture.active and speech["neural"] and not game["on"] and echo.matches(*audio_signature(block,16000))
                     if done.is_set() and not capture.active:
@@ -349,6 +353,7 @@ def main():
     def speak(text):
         barge_hit.clear()
         echo.reset()
+        acoustic.reset()
         if not speech["enabled"] or cancelled.is_set() or stopping.is_set():
             return
         done=threading.Event()
@@ -470,13 +475,17 @@ def main():
             return ""
         return recognizer["engine"].transcribe(np.concatenate(frames)).strip()
 
+    wake_cache=[]
     def wait_lightweight():
         if not wake_model_ready():
             return None
         try:
             from openwakeword.model import Model
             import sounddevice as sd
-            detector=Model(wakeword_models=["hey_jarvis"],inference_framework="onnx")
+            if not wake_cache:
+                wake_cache.append(Model(wakeword_models=["hey_jarvis"],inference_framework="onnx"))
+            detector=wake_cache[0]
+            detector.reset()
             gate=WakeScore()
             hud.write_log("SYS: Detector ligero activo. Di Hey JARVIS.")
             with sd.InputStream(samplerate=16000,channels=1,dtype="int16",blocksize=1280,device=selected["input"]) as stream:
@@ -824,6 +833,7 @@ def main():
 
     def toggle_wake(enabled):
         if not enabled:
+            wake_cache.clear()
             interrupt()
             return
         if busy.locked() or hud.muted:
