@@ -1,4 +1,4 @@
-# JARVIS 8.5 — edición local de Shadelight (preview)
+# JARVIS 8.6 — edición local de Shadelight (preview)
 
 Adaptación personal no comercial de Shadelight JARVIS MARK IX, derivado de FatihMakes. Se mantienen los créditos y las condiciones CC BY-NC 4.0 de LICENSE y NOTICE.md. La rama main original no se modifica.
 
@@ -59,6 +59,13 @@ Inspirada en los contratos de `providers/base.py`, `providers/engine_pipeline.py
 - Personalización del color del HUD mediante la paleta existente de Shadelight y objetivo de FPS configurable; el modo ligero conserva su límite.
 - Informe de CPU, RAM, GPU, VRAM y temperatura con indicación de sensores no disponibles.
 - Menú de herramientas organizado por ocho categorías; se conservan todas las acciones previas.
+
+## Integración MARK 58 (8.6)
+- Catálogo de órdenes por texto o voz: modos, agente de texto, búsquedas, investigación con citas, biblioteca de cinco aplicaciones de Windows, ventanas por nombre en procesos concretos y controles multimedia. Las acciones conservan confirmación individual; no se ejecutan comandos ni salidas del modelo.
+- Ayuda de órdenes y estado del equipo disponibles sin inferencia. Las ventanas se identifican por nombre de proceso y se vuelven a verificar; si hay más de una coincidencia, se pide selección manual.
+- Búsquedas públicas explícitas aisladas de historial y notas. Noticias y extractos se presentan directamente, y la investigación por fases conserva las citas comprobadas. Se refuerza el tratamiento de los datos como referencias no confiables y la identificación de entidades en el prompt.
+- Multimedia mediante cuatro teclas estándar del sistema; no se comprueba la reproducción ni se modifica el volumen de aplicaciones. No se simula éxito.
+- No se añaden dependencias ni se cambia el modelo elegido.
 
 ## Validación
 Las comprobaciones de GitHub Actions cubren sintaxis, lógica del núcleo, arranque y cierre del HUD offscreen y DPAPI en Windows. Las pruebas de modelo usan respuestas simuladas. El historial de resultados está en la pestaña Actions del repositorio. La edición sigue siendo una preview: no se han probado SAPI, Piper, Whisper, cámara, Ollama real ni hardware del usuario.

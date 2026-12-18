@@ -18,7 +18,7 @@ import numpy as np
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer, QLockFile
 from PyQt6.QtWidgets import QToolBar, QLabel, QLineEdit, QPushButton, QCheckBox, QMessageBox, QComboBox, QInputDialog, QFileDialog, QMenu
 import ui as upstream
-from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing, EchoReference, audio_signature, checked_window_layout, format_system_metrics
+from core.local_chat import LocalChat, VoiceGate, installed_models, LocalStore, read_document, research, vision_available, local_data_dir, choose_local_model, CopyUndo, PermissionSet, SKILLS, read_extension, load_preferences, save_preferences, WakeScore, wake_model_ready, sentence_chunks, local_intent, multi_source_research, news_headlines, MobilePairing, start_mobile_server, validate_lan_address, BargeDetector, parse_user_action, action_description, LOCAL_PROVIDERS, provider_models, create_local_chat, SpeechSegments, visible_windows, checked_window_action, estimated_mouth_shape, staged_research, SPECIALISTS, SPECIALIST_PHASES, specialist_step, clean_turns, quiet_now, valid_quiet_hours, daily_briefing, EchoReference, audio_signature, checked_window_layout, format_system_metrics, command_help, SAFE_APPS, safe_app_path, media_key, find_named_window, reference_text, encyclopedia_sources
 
 class Signals(QObject):
     finished = pyqtSignal()
@@ -45,7 +45,7 @@ def main():
     upstream.MainWindow._init_dictado = lambda self, cfg: None
     hud = upstream.JarvisUI("face.png")
     window = hud._win
-    window.setWindowTitle("JARVIS 8.5 · MARK IX | Voz local (preview)")
+    window.setWindowTitle("JARVIS 8.6 · MARK IX | Voz local (preview)")
     prefs=load_preferences()
     old_palette=upstream.current_palette()
     if upstream.apply_ui_accent(prefs["accent"]):
@@ -187,7 +187,7 @@ def main():
         for widget in (mic, model, provider, reset, input_device, output_device, refresh, test_voice, tools, neural, memory_enabled, stream_voice):
             widget.setEnabled(True)
         hud.set_state("SLEEPING")
-        window.setWindowTitle("JARVIS 8.5 · MARK IX | Voz local (preview)")
+        window.setWindowTitle("JARVIS 8.6 · MARK IX | Voz local (preview)")
     signals.finished.connect(finish_ui)
 
     def update_models(names):
@@ -466,14 +466,24 @@ def main():
                 answer="Son las "+time.strftime("%H:%M")+"."
             elif intent=="date":
                 answer="Hoy es "+time.strftime("%d/%m/%Y")+"."
+            elif intent=="help":
+                answer=command_help()
+                hud.show_content("Órdenes disponibles",answer)
+                speak("He mostrado la lista de órdenes disponibles, señor.")
+                return answer
             else:
-                import psutil
-                ram=psutil.virtual_memory()
-                answer=f"RAM libre: {ram.available/2**30:.1f} GB. CPU: {psutil.cpu_percent(interval=.2):.0f} %."
+                try:
+                    answer=format_system_metrics(upstream._metrics.snapshot())
+                except Exception:
+                    import psutil
+                    ram=psutil.virtual_memory()
+                    answer=f"RAM libre: {ram.available/2**30:.1f} GB. CPU: {psutil.cpu_percent(interval=.2):.0f} %."
             hud.write_log("JARVIS: "+answer)
             hud.show_content("Respuesta local",answer)
             speak(answer)
             return answer
+        if not selected["model"]:
+            raise RuntimeError("Selecciona un modelo local instalado para responder a esta pregunta.")
         if skill["instruction"]:
             text = skill["instruction"] + "\nPetición: " + text
         if speech["memory"] and store:
@@ -567,6 +577,14 @@ def main():
             if archive["enabled"] and answer and not cancelled.is_set():
                 archive["turns"]=clean_turns(archive["turns"]+[{"role":"user","content":text},{"role":"assistant","content":answer}])
             return answer
+        if action["kind"] in ("window","layout"):
+            row=find_named_window(action["name"],visible_windows())
+            if row is None:
+                message="No hay una coincidencia única para esa aplicación. Selecciona la ventana en Herramientas > Windows y archivos."
+                hud.show_content("Ventana no identificada",message)
+                speak(message)
+                return message
+            action={**action,"row":row}
         request={"action":action,"approved":False,"expired":False,"done":threading.Event()}
         signals.action_confirm.emit(request)
         deadline=time.monotonic()+60
@@ -589,18 +607,57 @@ def main():
             ident=store.schedule(action["text"],action["minutes"])
             message=f"Recordatorio creado para dentro de {action['minutes']} minutos. Identificador {ident}."
         elif kind=="app":
-            files={"Calculadora":"calc.exe","Bloc de notas":"notepad.exe","Explorador":"explorer.exe"}
             root=Path(os.environ.get("SystemRoot",r"C:\Windows"))
-            exe=(root/"explorer.exe") if action["name"]=="Explorador" else (root/"System32"/files[action["name"]])
-            if not exe.is_file():
-                raise RuntimeError("La aplicación de Windows no está disponible.")
+            exe=safe_app_path(action["name"],root)
             subprocess.Popen([str(exe)],shell=False)
             message="Solicitud de apertura enviada para "+action["name"]+". No se ha comprobado la ventana."
-        elif kind=="news":
-            sources=news_headlines(action["query"])
-            if not sources:
-                raise RuntimeError("No se encontraron titulares accesibles.")
-            return answer_turn("Resume los titulares de "+action["query"]+". Indica medios y fechas; no afirmes haber leído los artículos.",sources)
+        elif kind=="media":
+            message=media_key(action["operation"])["detail"]
+        elif kind=="window":
+            result=checked_window_action(action["row"],action["operation"])
+            message=result["status"]+" · "+result["detail"]
+        elif kind=="layout":
+            result=checked_window_layout(action["row"],action["operation"])
+            message=result["status"]+" · "+result["detail"]
+        elif kind=="mode":
+            skill.update(name=action["name"],instruction=SKILLS.get(action["name"],""))
+            message="Modo "+action["name"]+" activo."
+        elif kind=="agent":
+            if not store:
+                raise RuntimeError("Almacenamiento protegido no disponible.")
+            ident=store.create_specialist_job(action["profile"],action["text"])
+            message="Tarea local creada · "+ident+". Puedes ejecutarla o continuarla en Agentes y modos."
+        elif kind=="browser_search":
+            from urllib.parse import urlencode
+            sent=webbrowser.open("https://www.google.com/search?"+urlencode({"q":action["query"]}))
+            message="Solicitud enviada al navegador." if sent else "No se pudo abrir el navegador."
+        elif kind in ("news","research","verified_research"):
+            # Isolated public-data path. No private notes or conversation history.
+            if kind=="news":
+                report=news_headlines(action["query"])
+                if not report:
+                    raise RuntimeError("No se encontraron titulares accesibles.")
+                report="Titulares RSS; no se han leído los artículos completos.\n\n"+report
+            elif kind=="research":
+                report=reference_text(encyclopedia_sources(action["query"]))
+            else:
+                if not selected["model"]:
+                    raise RuntimeError("Selecciona un modelo local para la investigación por fases.")
+                isolated=create_local_chat(selected["provider"],selected["model"])
+                def ask(prompt,evidence):
+                    return isolated.ask(prompt,context=evidence,
+                        cancelled=lambda:cancelled.is_set() or stopping.is_set())
+                report=staged_research(action["query"],ask,lambda note:hud.write_log("SYS: "+note),
+                    cancelled=lambda:cancelled.is_set() or stopping.is_set())
+                if store and not cancelled.is_set() and not stopping.is_set():
+                    ident=store.save_report(action["query"],report)
+                    hud.write_log("SYS: Informe guardado · "+ident)
+            if cancelled.is_set() or stopping.is_set():
+                return None
+            hud.show_content("Fuentes públicas",report)
+            hud.write_log("SYS: Referencias públicas mostradas; no se ha enviado memoria privada.")
+            speak("He mostrado las fuentes consultadas, señor. Puedes leer sus referencias en pantalla.")
+            return report
         else:
             raise RuntimeError("Orden no disponible.")
         hud.write_log("SYS: "+message)
@@ -619,8 +676,6 @@ def main():
             if loop and not continuous_on.is_set() and not wait_wake:
                 return
             current_model = selected["model"]
-            if not current_model:
-                raise ValueError("Selecciona un modelo instalado en Ollama.")
             if chat.model != current_model:
                 chat.reset()
                 chat.model = current_model
@@ -1034,15 +1089,21 @@ def main():
     def open_known_app():
         if not allow("apps","Abrir aplicaciones autorizadas manualmente."):
             return
-        apps={"Calculadora":["calc.exe"],"Bloc de notas":["notepad.exe"],"Explorador":["explorer.exe"]}
-        name,ok=QInputDialog.getItem(window,"Abrir aplicación","Aplicación de Windows:",list(apps),0,False)
-        if not ok or name not in apps:
+        name,ok=QInputDialog.getItem(window,"Abrir aplicación","Aplicación de Windows:",list(SAFE_APPS),0,False)
+        if not ok or name not in SAFE_APPS:
             return
         try:
-            subprocess.Popen(apps[name],shell=False)
+            exe=safe_app_path(name,Path(os.environ.get("SystemRoot",r"C:\Windows")))
+            subprocess.Popen([str(exe)],shell=False)
             hud.write_log("SYS: Solicitud de apertura enviada a Windows: "+name+" (ventana no verificada).")
-        except OSError as exc:
+        except (OSError,ValueError,RuntimeError) as exc:
             hud.write_log("ERR: "+str(exc))
+
+    def show_command_help():
+        hud.show_content("Órdenes de voz y texto",command_help())
+
+    def media_menu(command):
+        extra(lambda:direct_user_turn(command))
 
     def research_agent():
         if not allow("web","Consultar referencias públicas en Internet."):
@@ -1705,7 +1766,8 @@ def main():
         ("Agenda y rutinas",[("Crear recordatorio",schedule), ("Rutina semanal",weekly_reminder), ("Rutina mensual",monthly_reminder), ("Horario de silencio",quiet_settings), ("Resumen del día",show_briefing), ("Activar/desactivar resumen al abrir",toggle_briefing), ("Ver recordatorios",list_reminders), ("Cancelar recordatorio",cancel_reminder)]),
         ("Internet e investigación",[("Investigar en Wikipedia",research_topic), ("Agente de investigación",research_agent), ("Buscar en navegador",browser_search), ("Añadir investigación a cola",queue_agent), ("Activar/pausar cola",toggle_jobs), ("Ver tareas de investigación",list_jobs), ("Cancelar tarea pendiente",cancel_job), ("Noticias y titulares recientes",current_news), ("Investigación con dos fuentes",deep_research), ("Investigación por fases y citas",verified_research), ("Informes guardados",show_reports), ("Consultar informe",read_report), ("Eliminar informe",delete_report)]),
         ("Documentos y visión",[("Analizar documento / PDF / Word",document), ("Preparar lector PDF",prepare_pdf), ("Analizar imagen",analyze_image), ("Analizar pantalla",screenshot), ("Cámara (captura revisada)",camera), ("Preparar cámara",prepare_camera)]),
-        ("Windows y archivos",[("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app), ("Control de ventanas abiertas",window_control), ("Dividir pantalla",arrange_window), ("Diagnóstico GPU y sensores",hardware_report), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy)]),
+        ("Windows y archivos",[("Órdenes de voz y texto",show_command_help),("Estado del ordenador",system_info), ("Abrir aplicación autorizada",open_known_app), ("Control de ventanas abiertas",window_control), ("Dividir pantalla",arrange_window), ("Diagnóstico GPU y sensores",hardware_report), ("Copiar archivo",copy_file), ("Deshacer última copia",undo_copy)]),
+        ("Multimedia",[("Reproducir/pausar",lambda:media_menu("reproduce o pausa")),("Siguiente pista",lambda:media_menu("siguiente pista")),("Pista anterior",lambda:media_menu("pista anterior")),("Detener reproducción",lambda:media_menu("deten la reproduccion"))]),
         ("Voz y modelos",[("Recomendar modelo local",recommend_model), ("Probar motor local",engine_test), ("Preparar activación ligera",prepare_wake), ("Preferencias de voz e IA",preferences_panel), ("Volumen y salida Piper",audio_settings), ("Interrupción hablada (auriculares)",toggle_barge), ("Volver a esperar al despedirse",toggle_repeat_wake), ("Preparar voz Piper",prepare_piper)]),
         ("Interfaz y seguridad",[("Personalizar HUD",hud_settings), ("Centro de permisos",permissions_panel), ("Conectar móvil por HTTPS (experimental)",mobile_connect), ("Cerrar sesión móvil",stop_mobile)]),
     ]:
