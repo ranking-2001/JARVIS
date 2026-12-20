@@ -2020,3 +2020,20 @@ def propose_tool(text,ask):
     if not should_propose_tool(text):
         return None
     return validate_tool_proposal(ask(proposal_prompt(text)),text)
+
+
+def screen_crop_bounds(start, end, preview_size, image_size, minimum=12):
+    """Map a confirmed preview selection to source pixels, including reverse drags."""
+    pw, ph = preview_size
+    iw, ih = image_size
+    if min(pw, ph, iw, ih) <= 0:
+        return None
+    x1, x2 = sorted((start[0], end[0]))
+    y1, y2 = sorted((start[1], end[1]))
+    x1, x2 = max(0, min(pw, x1)), max(0, min(pw, x2))
+    y1, y2 = max(0, min(ph, y1)), max(0, min(ph, y2))
+    if x2-x1 < minimum or y2-y1 < minimum:
+        return None
+    left, top = math.floor(x1*iw/pw), math.floor(y1*ih/ph)
+    right, bottom = min(iw, math.ceil(x2*iw/pw)), min(ih, math.ceil(y2*ih/ph))
+    return left, top, right-left, bottom-top

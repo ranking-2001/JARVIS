@@ -2,20 +2,20 @@ Unicode true
 RequestExecutionLevel user
 !include "MUI2.nsh"
 !include "x64.nsh"
-Name "JARVIS 10 · Edición local de prueba"
+Name "JARVIS 11 · Edición local de prueba"
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Programs\JarvisShadelight10"
 SetCompressor /SOLID lzma
 CRCCheck force
 !define Unkey "Software\Microsoft\Windows\CurrentVersion\Uninstall\JarvisShadelight10"
-!define MUI_WELCOMEPAGE_TITLE "JARVIS 10 · Instalación o reparación"
+!define MUI_WELCOMEPAGE_TITLE "JARVIS 11 · Instalación o reparación"
 !define MUI_WELCOMEPAGE_TEXT "Versión de prueba para uso personal no comercial. Cierra el HUD antes de reparar. El instalador conserva la edición anterior y tus perfiles. Al finalizar se abrirá el asistente de dependencias. La inteligencia necesita un motor y un modelo locales."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "../LICENSE"
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION Configure
-!define MUI_FINISHPAGE_RUN_TEXT "Preparar las dependencias de JARVIS 10"
+!define MUI_FINISHPAGE_RUN_TEXT "Preparar las dependencias de JARVIS 11"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -75,9 +75,9 @@ Section
     SetOutPath "$INSTDIR"
     ClearErrors
     WriteUninstaller "$INSTDIR\Desinstalar.exe"
-    CreateShortcut "$DESKTOP\JARVIS 10.lnk" "$PythonDir\pythonw.exe" '"$INSTDIR\ACTUALIZAR_JARVIS.pyw"'
-    CreateShortcut "$SMPROGRAMS\JARVIS 10.lnk" "$PythonDir\pythonw.exe" '"$INSTDIR\ACTUALIZAR_JARVIS.pyw"'
-    WriteRegStr HKCU "${Unkey}" "DisplayName" "JARVIS 10 · Prueba local"
+    CreateShortcut "$DESKTOP\JARVIS 11.lnk" "$PythonDir\pythonw.exe" '"$INSTDIR\ACTUALIZAR_JARVIS.pyw"'
+    CreateShortcut "$SMPROGRAMS\JARVIS 11.lnk" "$PythonDir\pythonw.exe" '"$INSTDIR\ACTUALIZAR_JARVIS.pyw"'
+    WriteRegStr HKCU "${Unkey}" "DisplayName" "JARVIS 11 · Prueba local"
     WriteRegStr HKCU "${Unkey}" "UninstallString" '"$INSTDIR\Desinstalar.exe"'
     IfErrors 0 done
     MessageBox MB_ICONSTOP "Registro incompleto. Revisa permisos y vuelve a instalar." /SD IDOK
@@ -89,10 +89,13 @@ Section "Uninstall"
   DeleteRegKey HKCU "${Unkey}"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "JarvisShadelight10Center"
   Delete "$DESKTOP\JARVIS 10.lnk"
+  Delete "$DESKTOP\JARVIS 11.lnk"
   Delete "$DESKTOP\JARVIS 10 - Centro de control.lnk"
+  Delete "$DESKTOP\JARVIS 11 - Centro de control.lnk"
   Delete "$SMPROGRAMS\JARVIS 10.lnk"
+  Delete "$SMPROGRAMS\JARVIS 11.lnk"
   !include "${STAGE}/remove.nsh"
   Delete "$INSTDIR\Desinstalar.exe"
   RMDir "$INSTDIR"
-  MessageBox MB_OK "Se conservan los perfiles, el entorno Python, registros y copias de seguridad de JARVIS 10." /SD IDOK
+  MessageBox MB_OK "Se conservan los perfiles, el entorno Python, registros y copias de seguridad de JARVIS 11." /SD IDOK
 SectionEnd

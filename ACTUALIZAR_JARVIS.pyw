@@ -17,12 +17,12 @@ from pathlib import Path
 from tkinter import ttk, filedialog, messagebox
 
 REPO = "ranking-2001/JARVIS"
-BRANCH = "development/jarvis-10"
+BRANCH = "development/jarvis-11"
 API = "https://api.github.com/repos/" + REPO
 RAW = "https://raw.githubusercontent.com/" + REPO
 FILES = (
     "JARVIS_LOCAL.pyw", "ACTUALIZAR_JARVIS.pyw", "INSTALAR_JARVIS.pyw",
-    "core/local_chat.py", "core/runtime10.py", "test_runtime10.py", "core/stt.py", "core/tts.py", "ui.py",
+    "core/local_chat.py", "core/runtime10.py", "core/reactor_pro.py", "test_runtime10.py", "core/stt.py", "core/tts.py", "ui.py",
     "test_local_chat.py", "LOCAL.md",
 )
 LIMIT = 8 * 1024 * 1024
@@ -56,7 +56,7 @@ def validate_root(root):
     if root == temp or temp in root.parents:
         raise RuntimeError("Selecciona la carpeta extraída, no una carpeta temporal.")
     if not (root/"core/runtime10.py").is_file() or not (root / "JARVIS_LOCAL.pyw").is_file() or not (root / "ui.py").is_file():
-        raise RuntimeError("Selecciona la carpeta existente de JARVIS 10.0 (la que contiene JARVIS_LOCAL.pyw).")
+        raise RuntimeError("Selecciona la carpeta existente de JARVIS local 10/11 (la que contiene JARVIS_LOCAL.pyw).")
     return root
 
 def target(root, relative):
@@ -107,7 +107,7 @@ def update(root):
             exe = root / ".venv-local" / "Scripts" / "python.exe"
             if not exe.is_file():
                 raise RuntimeError("No se encontró el Python de la instalación existente.")
-            for relative in ("core/local_chat.py", "core/runtime10.py", "test_runtime10.py", "test_local_chat.py"):
+            for relative in ("core/local_chat.py", "core/runtime10.py", "core/reactor_pro.py", "test_runtime10.py", "test_local_chat.py"):
                 src = stage / relative
                 if not src.is_file():
                     src.parent.mkdir(parents=True, exist_ok=True)
@@ -272,12 +272,12 @@ def build_center(manager, root, *, version, startup_enabled):
 
     hero = card(body)
     hero.pack(fill='x',pady=(0,10))
-    label(hero,'NUEVA GENERACIÓN  /  10.0',size=10,color=CYAN,bold=True).pack(fill='x')
+    label(hero,'EDICIÓN LOCAL  /  11.0',size=10,color=CYAN,bold=True).pack(fill='x')
     label(hero,'Tu asistente, en evolución',size=19,bold=True).pack(fill='x',pady=(4,3))
-    desc = label(hero,'Abre JARVIS 10 con la interfaz de Shadelight. Se conserva tu instalación anterior.',color=MUTED,wraplength=560)
+    desc = label(hero,'Abre JARVIS 11 con la interfaz de Shadelight. Se conserva tu instalación anterior.',color=MUTED,wraplength=560)
     desc.pack(fill='x',pady=(0,12))
     hero.bind('<Configure>',lambda e:desc.configure(wraplength=max(220,e.width-36)))
-    button(hero,'Abrir JARVIS 10',manager.launch,True).pack(fill='x')
+    button(hero,'Abrir JARVIS 11',manager.launch,True).pack(fill='x')
     for heading, hint, actions in GROUPS:
         group=card(body)
         group.pack(fill='x',pady=(0,10))
@@ -340,7 +340,7 @@ class Manager:
         self.proc = None
         self.updating = False
         self.status = tk.StringVar(value="Preparado · Micrófono apagado")
-        build_center(self, root, version="10.0 · LOCAL", startup_enabled=lambda: False)
+        build_center(self, root, version="11.0 · LOCAL", startup_enabled=lambda: False)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.controls()
         self.root.after(150, self.poll)
@@ -360,7 +360,7 @@ class Manager:
     def choose(self):
         if self.updating or self.proc:
             return
-        value = filedialog.askdirectory(title="Elige la carpeta de JARVIS 10 que ya tienes instalada")
+        value = filedialog.askdirectory(title="Elige la carpeta de JARVIS local (10/11) que ya tienes instalada")
         if not value:
             return
         try:
@@ -476,7 +476,7 @@ class Manager:
         code=(
             "import sys, subprocess; from pathlib import Path; import win32com.client; "
             "shell=win32com.client.Dispatch('WScript.Shell'); "
-            "path=Path(shell.SpecialFolders('Desktop'))/'JARVIS 10 - Centro de control.lnk'; "
+            "path=Path(shell.SpecialFolders('Desktop'))/'JARVIS 11 - Centro de control.lnk'; "
             "assert not path.exists(), 'Ya existe el acceso directo'; "
             "link=shell.CreateShortcut(str(path)); link.TargetPath=sys.argv[1]; "
             "link.Arguments=subprocess.list2cmdline([sys.argv[2]]); "

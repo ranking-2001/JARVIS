@@ -1,7 +1,7 @@
 name: JARVIS local checks
 on:
   push:
-    branches: [jarvis-7-local, mark58-local-integration, development/jarvis-10]
+    branches: [jarvis-7-local, mark58-local-integration, development/jarvis-10, development/jarvis-11]
 permissions:
   contents: read
 jobs:
@@ -13,11 +13,29 @@ jobs:
       - name: Audio test dependency
         run: python3 -m pip install numpy
       - name: Syntax checks
-        run: python3 -m py_compile JARVIS_LOCAL.pyw ACTUALIZAR_JARVIS.pyw INSTALAR_JARVIS.pyw ui.py core/local_chat.py test_local_chat.py
+        run: python3 -m py_compile JARVIS_LOCAL.pyw ACTUALIZAR_JARVIS.pyw INSTALAR_JARVIS.pyw ui.py core/local_chat.py core/reactor_pro.py extras/mark-lviii/holo_desk_pro.py extras/mark-lviii/vision_hud_pro.py test_local_chat.py test_runtime10.py
       - name: Core tests
         run: python3 -m unittest -v test_local_chat test_runtime10
 
+  build-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install NSIS
+        run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Build current revision
+        run: python3 build10.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS11-Windows
+          path: |
+            entrega/JARVIS11-Setup.exe
+            entrega/SHA256SUMS.txt
+          if-no-files-found: error
+
   windows-hud:
+    needs: build-package
     runs-on: windows-latest
     timeout-minutes: 8
     env:
@@ -59,11 +77,15 @@ jobs:
               print("WINDOWS HUD SMOKE OK")
           '@ | Set-Content -Encoding utf8 smoke_windows.py
           python smoke_windows.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: JARVIS11-Windows
+          path: entrega
       - name: Validate NSIS install, repair and uninstall on disposable Windows runner
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $exe = (Resolve-Path entrega/JARVIS10-Setup.exe).Path
+          $exe = (Resolve-Path entrega/JARVIS11-Setup.exe).Path
           $digest = ((Get-Content entrega/SHA256SUMS.txt) -split ' ')[0]
           if ((Get-FileHash $exe).Hash -ne $digest) { throw 'Checksum mismatch' }
           $dir = Join-Path $env:LOCALAPPDATA 'Programs/JarvisShadelight10'

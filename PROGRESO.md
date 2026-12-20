@@ -1,4 +1,4 @@
-# JARVIS 10.0 · Candidata en desarrollo
+# JARVIS 11.0 · Sincronización de desarrollo
 Base 9.0 eb98b89. Solo la entrada local JARVIS_LOCAL.pyw. Se conserva VERSION del proyecto original. Uso personal CC BY-NC 4.0, créditos en NOTICE.md. Referencia funcional FatihMakes/Mark-LVIII sin importar código ni recursos.
 
 ## Fase 1
@@ -18,3 +18,10 @@ GitHub Actions 50252619168 de la revisión 5d6bf7f completó núcleo Linux y Win
 
 ## Diagnóstico de CI
 50252754879 instaló el EXE en Windows pero falló al comparar runtime10.py con el árbol de trabajo. El ejecutor puede convertir LF en CRLF. Se sustituye la comparación por una más estricta de los 23 archivos contra bytes del commit con git show. Se mantiene la comprobación SHA-256 del EXE. Pendiente el resultado de reparación y desinstalación.
+
+
+## Sincronización 20/12/2026
+
+El workflow 50252926465 del commit afc0d7a terminó correctamente. Se conserva la base 10 y se continúa en development/jarvis-11. Se han portado el Reactor Pro y la selección de región del copiloto visual a las APIs reales de esta rama. La instancia única y la espera por voz ya existían, por lo que no se han sobrescrito con parches de otra arquitectura.
+
+Se guardan aparte los experimentos de escritorio de la variante Mark LVIII para evitar perder código sin afirmar que son compatibles con esta edición. El instalador de la nueva rama se construye en CI desde fuentes; el ejecutable histórico de la base 10 queda intacto. Los resultados nuevos deben comprobarse en Actions. El hardware del usuario no se ha probado.

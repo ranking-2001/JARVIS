@@ -7,7 +7,7 @@ import tempfile
 ROOT=Path(__file__).resolve().parent
 FILES="""LICENSE NOTICE.md LOCAL.md VERSION config/jarvis.ico config/__init__.py
 core/__init__.py core/version.py core/tray.py core/stt.py core/tts.py core/hotkeys.py
-core/local_chat.py core/runtime10.py core/dictation.py memory/config_manager.py memory/__init__.py
+core/local_chat.py core/runtime10.py core/reactor_pro.py core/dictation.py memory/config_manager.py memory/__init__.py
 ui.py JARVIS_LOCAL.pyw INSTALAR_JARVIS.pyw ACTUALIZAR_JARVIS.pyw test_local_chat.py test_runtime10.py""".split()
 
 
@@ -16,7 +16,7 @@ def build():
     dest.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as work:
         stage=Path(work)
-        target=stage/'JARVIS10-Setup.exe'
+        target=stage/'JARVIS11-Setup.exe'
         install=[]
         remove=[]
         for filename in FILES:

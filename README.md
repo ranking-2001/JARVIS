@@ -1,3 +1,5 @@
+> **JARVIS 11.0 (rama de desarrollo local):** consulta [LOCAL.md](LOCAL.md) para el cliente Ollama, Reactor Pro, copiloto visual e instalación. Esta rama conserva la documentación histórica del proyecto original a continuación. El instalador versionado de JARVIS 10 no es un instalador actualizado de JARVIS 11; el nuevo se construye en [Actions](https://github.com/ranking-2001/JARVIS/actions).
+
 <div align="center">
 
 # J.A.R.V.I.S.

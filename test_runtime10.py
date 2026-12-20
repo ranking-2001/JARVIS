@@ -66,3 +66,46 @@ class Integration(unittest.TestCase):
         sources=[dict(id=i,title='Texto',url='https://example.org',text='uno dos tres cuatro') for i in [1,2]]
         report=evidence_report('tema',sources,[dict(claim='cuatro',quote='uno dos tres cuatro',source=1)])
         self.assertIn('Cita repetida',report)
+
+class ScreenCrop(unittest.TestCase):
+    def test_reverse_and_scale(self):
+        from core.local_chat import screen_crop_bounds
+        self.assertEqual(screen_crop_bounds((300,150),(100,50),(400,200),(1600,800)),(400,200,800,400))
+    def test_clamp_and_invalid(self):
+        from core.local_chat import screen_crop_bounds
+        self.assertEqual(screen_crop_bounds((-30,-10),(450,120),(400,200),(1600,800)),(0,0,1600,480))
+        self.assertIsNone(screen_crop_bounds((2,2),(4,5),(400,200),(1600,800)))
+        self.assertIsNone(screen_crop_bounds((2,2),(30,40),(0,200),(1600,800)))
+    def test_rounding(self):
+        from core.local_chat import screen_crop_bounds
+        self.assertEqual(screen_crop_bounds((1,1),(29,29),(30,30),(101,101)),(3,3,95,95))
+
+class Reactor(unittest.TestCase):
+    def test_render_and_cache(self):
+        try:
+            from PyQt6.QtGui import QImage, QPainter
+            from core.reactor_pro import draw
+        except ModuleNotFoundError as e:
+            if e.name == 'PyQt6':
+                self.skipTest("PyQt6 absent; Windows CI exercises this test")
+            raise
+        from types import SimpleNamespace
+        hud=SimpleNamespace(audio_level=.5,state="THINKING",muted=False)
+        image=QImage(320,320,QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        painter=QPainter(image)
+        try:
+            before=painter.transform()
+            draw(hud,painter,160,160,120)
+            self.assertEqual(before,painter.transform())
+        finally:
+            painter.end()
+        self.assertGreater(image.pixelColor(160,160).alpha(),0)
+        plate=hud._pro_plate
+        hud.muted=True
+        painter=QPainter(image)
+        try:
+            draw(hud,painter,160,160,120)
+        finally:
+            painter.end()
+        self.assertIs(hud._pro_plate,plate)

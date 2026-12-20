@@ -1,3 +1,19 @@
+# Actualización JARVIS 11.0 · 20 de diciembre de 2026
+
+Rama de desarrollo: `development/jarvis-11`. Parte de JARVIS 10 (commit afc0d7a) y mantiene su perfil y directorio de instalación para no perder la configuración. Las ramas anteriores permanecen intactas.
+
+- **Reactor Pro:** integración de la mejora visual local en Arc Core del HUD Qt: placa metálica en caché, iluminación, anillos dinámicos y reacción al audio disponible. No incorpora imágenes externas ni un servicio adicional. La paleta interna del reactor es azul/cian; el resto del HUD mantiene su color configurable.
+- **Copiloto visual:** Herramientas → Documentos y visión → Copiloto visual. Selecciona un monitor, confirma una captura puntual y arrastra el rectángulo que quieras analizar. Solo el recorte confirmado llega a un modelo Ollama local con visión. No hay observación automática ni acciones sobre la pantalla.
+- **Actualizaciones:** el centro de control de esta rama busca revisiones de JARVIS 11 y conserva su comprobación de integridad, pruebas y copias. Un centro de control 10 anterior no cambia de rama automáticamente; para pasar a 11 usa el nuevo paquete tras verificar CI.
+- **Instalador:** la construcción de la revisión actual se publica como artefacto `JARVIS11-Windows` de la ejecución de GitHub Actions, tras construir el EXE. Utiliza solamente ejecuciones con las comprobaciones en verde. El archivo `entrega/JARVIS10-Setup.exe` versionado sigue siendo el instalador histórico de la base 10.
+- Los módulos opcionales guardados en `extras/mark-lviii` pertenecen a otra variante y no se cargan ni se instalan con este cliente. No son funcionalidades integradas del HUD 11.
+
+## Pruebas y estado
+
+El resultado automatizado anterior (50252926465) fue correcto en Linux y Windows. La nueva revisión añade pruebas de geometría del recorte y render del reactor, además de volver a construir/verificar la instalación. Comprueba los resultados de esta revisión en Actions. Las pruebas físicas de cámara, micrófono, modelos de visión y percepción visual siguen pendientes.
+
+---
+
 # JARVIS 10.0 · Edición local de prueba
 
 Esta rama parte de la edición 9.0 del commit eb98b89. Mantiene el código y créditos de Shadelight y FatihMakes. Mark LVIII sirvió como referencia funcional. Uso no comercial CC BY-NC 4.0. El número de VERSION corresponde al proyecto de origen.

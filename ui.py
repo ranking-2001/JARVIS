@@ -606,40 +606,15 @@ class HudCanvas(QWidget):
 
         # Optional synthetic avatar, independent of camera or facial identification.
         if self.arc_core and not self.local_avatar:
-            stats=_metrics.snapshot()
-            r=fw*.30
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            for radius,width,alpha in ((r*1.16,1,80),(r*.98,2,170),(r*.74,1,120),(r*.48,2,210)):
-                p.setPen(QPen(qcol(C.PRI,alpha),width))
-                p.drawEllipse(QRectF(cx-radius,cy-radius,2*radius,2*radius))
-            for n in range(60):
-                angle=math.radians(n*6+self._rings[0]*.15)
-                a=r*(1.20 if n%5==0 else 1.16)
-                b=r*1.27
-                p.setPen(QPen(qcol(C.PRI,180 if n%5==0 else 65),1))
-                p.drawLine(QPointF(cx+a*math.cos(angle),cy+a*math.sin(angle)),
-                           QPointF(cx+b*math.cos(angle),cy+b*math.sin(angle)))
-            for key,angle,color in (("cpu",20,C.PRI),("mem",200,C.ACC)):
-                value=max(0,min(100,float(stats.get(key,0))))
-                ring=QRectF(cx-r,cy-r,2*r,2*r)
-                p.setPen(QPen(qcol(color,45),8))
-                p.drawArc(ring,int(angle*16),int(135*16))
-                p.setPen(QPen(qcol(color,230),8))
-                p.drawArc(ring,int(angle*16),int(135*16*value/100))
-            for i in range(3):
-                rr=r*(.80+i*.075)
-                p.setPen(QPen(qcol(C.PRI,155-i*25),2))
-                rect=QRectF(cx-rr,cy-rr,2*rr,2*rr)
-                for angle in range(0,360,90):
-                    p.drawArc(rect,int((angle+self._rings[i])*16),int(22*16))
-            sweep=math.radians(self._scan)
-            p.setPen(QPen(qcol(C.PRI,120),1))
-            p.drawLine(QPointF(cx,cy),QPointF(cx+r*.73*math.cos(sweep),cy+r*.73*math.sin(sweep)))
-            p.setPen(QPen(qcol(C.PRI,230),1))
-            p.setFont(QFont("Courier New",max(9,int(fw*.027)),QFont.Weight.Bold))
-            p.drawText(QRectF(cx-r,cy-24,2*r,22),Qt.AlignmentFlag.AlignCenter,"ARC CORE")
-            p.setFont(QFont("Courier New",max(8,int(fw*.019))))
-            p.drawText(QRectF(cx-r,cy+3,2*r,22),Qt.AlignmentFlag.AlignCenter,
+            from core.reactor_pro import draw
+            stats = _metrics.snapshot()
+            r = fw * .315
+            draw(self, p, cx, cy, r)
+            # Metrics stay outside the illuminated centre.
+            p.setPen(QPen(qcol(C.PRI, 210), 1))
+            p.setFont(QFont("Courier New", max(8, int(fw * .017))))
+            p.drawText(QRectF(cx-r, cy-fw*.44, 2*r, fw*.035),
+                       Qt.AlignmentFlag.AlignCenter,
                        f"CPU {stats.get('cpu',0):.0f}%   RAM {stats.get('mem',0):.0f}%")
         elif self.local_avatar:
             r=fw*.25

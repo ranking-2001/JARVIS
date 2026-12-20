@@ -82,3 +82,7 @@ propiedad de Marvel Characters, Inc. Este proyecto no está afiliado a Marvel ni
 a The Walt Disney Company, ni cuenta con su respaldo. Las referencias son un
 homenaje sin ánimo comercial, y no se distribuye ningún material gráfico,
 sonoro ni audiovisual propiedad de Marvel.
+
+## Actualización local 11
+
+Reactor Pro original, selector de recorte y adaptación de la interfaz desarrollados para este proyecto; se mantienen las atribuciones y condiciones anteriores. Los extras experimentales son extensiones de otra variante, no recursos oficiales de Marvel.
