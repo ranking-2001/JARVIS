@@ -1,0 +1,26 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+android {
+    namespace = "es.azulones.jarvismobile"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "es.azulones.jarvismobile"
+        minSdk = 31
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0.0-alpha1"
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    testOptions { unitTests.isReturnDefaultValues = false }
+}
+kotlin { jvmToolchain(17) }
+dependencies {
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
+    testImplementation("junit:junit:4.13.2")
+}
