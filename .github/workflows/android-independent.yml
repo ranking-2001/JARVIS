@@ -49,3 +49,36 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: gradle -p android-independent :app:connectedDebugAndroidTest
+      - name: Sign and check a non-debuggable Android preview
+        working-directory: android-independent
+        run: |
+          set -euo pipefail
+          gradle :app:assembleRelease
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          src=app/build/outputs/apk/release/app-release-unsigned.apk
+          mkdir -p preview
+          out=preview/JARVIS-Mobile-1.0-alpha2.apk
+          key="$RUNNER_TEMP/preview.p12"
+          trap 'rm -f "$key"' EXIT
+          export PREVIEW_PASS="$(openssl rand -hex 32)"
+          keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass:env PREVIEW_PASS -alias preview -keyalg RSA -keysize 3072 -validity 365 -dname "CN=JARVIS Mobile Test"
+          "$tools/apksigner" sign --ks "$key" --ks-pass env:PREVIEW_PASS --ks-key-alias preview --out "$out" "$src"
+          "$tools/apksigner" verify --verbose --print-certs "$out"
+          "$tools/aapt" dump badging "$out" > "$RUNNER_TEMP/badging.txt"
+          grep "^package: name='es.azulones.jarvismobile'" "$RUNNER_TEMP/badging.txt"
+          if grep -E 'application-debuggable|android.permission.INTERNET' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
+          unzip -Z1 "$out" > "$RUNNER_TEMP/manifest-files.txt"
+          grep '^lib/arm64-v8a/.*\.so$' "$RUNNER_TEMP/manifest-files.txt"
+          cd preview
+          sha256sum *.apk | tee SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - name: Store verified test package
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Mobile-Android-alpha2
+          path: |
+            android-independent/preview/*.apk
+            android-independent/preview/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
