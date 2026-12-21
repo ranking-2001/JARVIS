@@ -1,4 +1,7 @@
-# JARVIS Mobile · edición independiente 1.0 alpha 5
+# JARVIS Mobile · edición independiente 1.0 alpha 6
+
+## Alpha 6 · autonomía
+El reactor queda estático en espera. Sin cargar, la escucha dura hasta dos minutos con un 11–20 % de batería y se detiene al 10 % o menos. El ahorro del sistema también limita la escucha a dos minutos. El límite normal es diez minutos. La sesión revisa estos límites cada 15 segundos sin prolongar la duración autorizada. Estado muestra la duración y el nivel de batería de todo el teléfono al inicio y al final de la última sesión. No mide el consumo exclusivo de JARVIS.
 
 ## Alpha 5
 Pulsa Hey Jarvis y confirma para iniciar una sesión de hasta diez minutos. Si Android solicita permisos, vuelve a pulsar Hey Jarvis después de concederlos. Di «Hey Jarvis» y espera la notificación. Vosk reconoce la frase en inglés y el dictado posterior usa el servicio local en español. Detener finaliza la escucha. La sesión no se reinicia al arrancar. Las compilaciones de GitHub incluyen vosk-model-small-en-us-0.15 de Alpha Cephei (Apache 2.0) y Qwen3.

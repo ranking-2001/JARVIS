@@ -211,7 +211,12 @@ class MainActivity : Activity() {
             local.includesQwen -> "Pulsa Modelo y elige Preparar Qwen3"
             else -> "Para preguntas abiertas, importa un archivo .litertlm en Modelo"
         }
+        val battery=WakeService.power(this)
         val report = listOf(
+            "Batería · ${battery.label}" + (if(battery.charging) " · cargando" else "") +
+                (if(battery.saver) " · ahorro activo" else ""),
+            if(battery.minutes==0) "Hey Jarvis en pausa por batería baja" else "Hey Jarvis · hasta ${battery.minutes} min por sesión",
+            getSharedPreferences("energy",MODE_PRIVATE).getString("last",null) ?: "Sin sesiones de escucha anteriores",
             "Sin PC ni modelo puedes consultar la hora, tomar notas y crear recordatorios.",
             "IA local · $model",
             "Dictado · $dictation",
@@ -240,7 +245,7 @@ class MainActivity : Activity() {
     private fun refreshState() {
         if(!::status.isInitialized) return
         status.text=when {
-            WakeService.active -> "Escucha local activa · máximo 10 min"
+            WakeService.active -> "Escucha local activa · pulsa Detener"
             busy -> "Procesamiento en el dispositivo · espera"
             modelReady -> "IA local preparada · sin servidor"
             local.hasModel -> "Modelo guardado · pulsa Modelo para cargar"
@@ -394,7 +399,10 @@ class MainActivity : Activity() {
         if(WakeService.active) { stopService(service);return }
         if(busy) return say("Espera a que termine el cálculo.")
         stopRecognition()
-        AlertDialog.Builder(this).setTitle("Escuchar durante 10 minutos")
+        val limit=WakeService.power(this).minutes
+        if(limit==0) return say("Batería baja. Usa Mic o conecta el cargador para activar Hey Jarvis.")
+        service.putExtra("minutes",limit)
+        AlertDialog.Builder(this).setTitle("Escuchar hasta $limit minutos")
             .setMessage("El micrófono seguirá activo al cambiar de app o bloquear la pantalla. Di Hey Jarvis y haz una pausa. La escucha terminará y recibirás un aviso para continuar. El audio se procesa localmente y no se guarda. Puedes detenerlo desde la notificación.")
             .setNegativeButton("Cancelar",null).setPositiveButton("Activar") { _,_ ->
                 val required=mutableListOf(Manifest.permission.RECORD_AUDIO)

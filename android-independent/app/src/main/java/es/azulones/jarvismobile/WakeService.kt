@@ -22,6 +22,16 @@ class WakeService : Service() {
             private set
         var changed: (() -> Unit)? = null
         var detected = false
+        data class Power(val percent:Int, val charging:Boolean, val saver:Boolean) {
+            val minutes get() = AssistantCore.wakeMinutes(percent,charging,saver)
+            val label get() = if(percent in 0..100) "$percent %" else "desconocida"
+        }
+        fun power(c:Context):Power {
+            val battery=c.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val policy=c.getSystemService(Context.POWER_SERVICE) as PowerManager
+            return Power(battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),
+                battery.isCharging,policy.isPowerSaveMode)
+        }
         fun allowed(c: Context): Boolean {
             val manager = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(NotificationChannel(CHANNEL,"Escucha local",NotificationManager.IMPORTANCE_LOW))
@@ -52,6 +62,16 @@ class WakeService : Service() {
         }
     }
 
+    private var started=0L
+    private var initial:Power?=null
+    @Volatile private var end=0L
+    private fun checkPower() {
+        if(finished) return
+        val now=SystemClock.elapsedRealtime()
+        end=minOf(end,started+power(this).minutes*60_000L)
+        if(now>=end) { stopSelf(); return }
+        main.postDelayed({ checkPower() },minOf(15_000L,end-now))
+    }
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var finished = false
@@ -88,10 +108,15 @@ class WakeService : Service() {
         detected=false
         active=true
         changed?.invoke()
-        val end = SystemClock.elapsedRealtime()+600_000L
-        main.postDelayed({ stopSelf() },600_000L)
+        val battery=power(this)
+        val limit=minOf(intent?.getIntExtra("minutes",10) ?: 10,battery.minutes)
+        if(limit<=0) { stopSelf(); return START_NOT_STICKY }
+        initial=battery
+        started=SystemClock.elapsedRealtime()
+        end=started+limit*60_000L
+        checkPower()
         worker.execute {
-            val outcome = runCatching { listen(end) }
+            val outcome = runCatching { listen() }
             main.post {
                 if(!finished) {
                     detected=outcome.getOrNull()==true
@@ -108,7 +133,7 @@ class WakeService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun listen(end: Long): Boolean {
+    private fun listen(): Boolean {
         Model(modelPath(this)).use { model ->
             Recognizer(model,16000f).use { recognizer ->
                 if(finished) return false
@@ -118,7 +143,7 @@ class WakeService : Service() {
                 try {
                     recorder.startRecording()
                     check(recorder.recordingState==AudioRecord.RECORDSTATE_RECORDING)
-                    main.post { if(!finished) manager.notify(781,notification("Micrófono activo · di Hey Jarvis · 10 min máx.",true)) }
+                    main.post { if(!finished) manager.notify(781,notification("Micrófono activo · di Hey Jarvis",true)) }
                     val audio=ShortArray(4000)
                     while(!finished && SystemClock.elapsedRealtime()<end) {
                         val count=recorder.read(audio,0,audio.size)
@@ -139,6 +164,12 @@ class WakeService : Service() {
         finished=true
         main.removeCallbacksAndMessages(null)
         worker.shutdownNow()
+        initial?.let { before ->
+            val seconds=(SystemClock.elapsedRealtime()-started)/1000
+            val after=power(this)
+            val summary="Última sesión · ${seconds}s · batería del teléfono ${before.label} → ${after.label}"
+            getSharedPreferences("energy",MODE_PRIVATE).edit().putString("last",summary).apply()
+        }
         active=false
         changed?.invoke()
         super.onDestroy()

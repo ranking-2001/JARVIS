@@ -28,6 +28,12 @@ object AssistantCore {
 
     private val activation = Regex("""^(?:hey|ey)[\s,]+jarvis(?:[\s,.:!?¿¡]+|$)""", RegexOption.IGNORE_CASE)
 
+    fun wakeMinutes(percent: Int, charging: Boolean, saver: Boolean): Int = when {
+        !charging && percent in 0..10 -> 0
+        saver || (!charging && percent !in 21..100) -> 2
+        else -> 10
+    }
+
     fun isWake(text: String) = normalize(text) in setOf("hey jarvis","ey jarvis","hey jarvis.","hay jarvis")
 
     fun voiceRequest(transcript: String): String? {

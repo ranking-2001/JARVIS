@@ -59,6 +59,8 @@ class ReactorView(context: Context) : View(context) {
         canvas.drawCircle(cx, cy, core, paint)
         arc(r*.40f, 0f, 360f, 1.5f, accent)
         arc(r*.35f, t*28, 118f, 3f, accent)
-        if (isShown && windowVisibility == VISIBLE && hasWindowFocus()) postInvalidateDelayed(if (state == "EN ESPERA") 250L else 66L)
+        if (state != "EN ESPERA" && isShown && windowVisibility == VISIBLE && hasWindowFocus()) {
+            postInvalidateDelayed(66L)
+        }
     }
 }

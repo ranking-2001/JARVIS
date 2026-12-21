@@ -4,6 +4,17 @@ import org.junit.Test
 import java.time.LocalDateTime
 
 class AssistantCoreTest {
+    @Test fun batteryLimits() {
+        assertEquals(0,AssistantCore.wakeMinutes(10,false,false))
+        assertEquals(0,AssistantCore.wakeMinutes(0,false,true))
+        assertEquals(2,AssistantCore.wakeMinutes(11,false,false))
+        assertEquals(2,AssistantCore.wakeMinutes(20,false,false))
+        assertEquals(10,AssistantCore.wakeMinutes(21,false,false))
+        assertEquals(2,AssistantCore.wakeMinutes(90,false,true))
+        assertEquals(10,AssistantCore.wakeMinutes(5,true,false))
+        assertEquals(2,AssistantCore.wakeMinutes(-1,false,false))
+    }
+
     @Test fun wakeAndHistory() {
         assertTrue(AssistantCore.isWake("Hey Jarvis"))
         assertFalse(AssistantCore.isWake("Hey Jarvisito"))
