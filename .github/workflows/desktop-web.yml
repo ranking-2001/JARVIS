@@ -30,7 +30,9 @@ jobs:
           cp -r package testcopy
           cp desktop_web/check.py testcopy/desktop_web/
           docker pull clamav/clamav:stable
-          docker run --rm --entrypoint clamscan -v "$PWD/package:/scan:ro" clamav/clamav:stable --recursive /scan
+          docker volume create signatures
+          docker run --rm --entrypoint freshclam -v signatures:/var/lib/clamav clamav/clamav:stable --stdout || echo "::warning::Could not refresh signatures"
+          docker run --rm -v signatures:/var/lib/clamav:ro --entrypoint clamscan -v "$PWD/package:/scan:ro" clamav/clamav:stable --recursive /scan
       - name: Test real local generation
         run: |
           docker run -d --name localmodel -p 127.0.0.1:11434:11434 ollama/ollama:latest
@@ -52,4 +54,4 @@ jobs:
           mkdir verify
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > verify/JARVIS-Web-Fuentes.zip
           echo "$DIGEST  verify/JARVIS-Web-Fuentes.zip" | sha256sum -c -
-          docker run --rm --entrypoint clamscan -v "$PWD/verify:/scan:ro" clamav/clamav:stable --scan-archive=yes /scan/JARVIS-Web-Fuentes.zip
+          docker run --rm -v signatures:/var/lib/clamav:ro --entrypoint clamscan -v "$PWD/verify:/scan:ro" clamav/clamav:stable --scan-archive=yes /scan/JARVIS-Web-Fuentes.zip
