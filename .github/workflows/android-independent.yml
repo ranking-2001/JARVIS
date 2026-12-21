@@ -53,11 +53,18 @@ jobs:
         working-directory: android-independent
         run: |
           set -euo pipefail
+          assets=app/src/release/assets
+          mkdir -p "$assets"
+          model=Qwen3-0.6B.litertlm
+          curl -fsSL --retry 3 --max-time 240 "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/$model" -o "$assets/$model"
+          echo "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108  $assets/$model" | sha256sum -c -
+          curl -fsSL --retry 3 https://www.apache.org/licenses/LICENSE-2.0.txt -o "$assets/LICENSE-Qwen3.txt"
+          echo 'Qwen3-0.6B by Qwen Team, LiteRT Community conversion, unmodified. https://huggingface.co/litert-community/Qwen3-0.6B' > "$assets/NOTICE-Qwen3.txt"
           gradle :app:assembleRelease
           tools="$ANDROID_HOME/build-tools/36.0.0"
           src=app/build/outputs/apk/release/app-release-unsigned.apk
           mkdir -p preview
-          out=preview/JARVIS-Mobile-1.0-alpha3.apk
+          out=preview/JARVIS-Mobile-1.0-alpha4.apk
           key="$RUNNER_TEMP/preview.p12"
           trap 'rm -f "$key"' EXIT
           export PREVIEW_PASS="$(openssl rand -hex 32)"
@@ -69,13 +76,14 @@ jobs:
           if grep -E 'application-debuggable|android.permission.INTERNET' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           unzip -Z1 "$out" > "$RUNNER_TEMP/manifest-files.txt"
           grep '^lib/arm64-v8a/.*\.so$' "$RUNNER_TEMP/manifest-files.txt"
+          unzip -p "$out" "assets/$model" | sha256sum | grep '^c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108'
           cd preview
           sha256sum *.apk | tee SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
       - name: Store verified test package
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-Mobile-Android-alpha3
+          name: JARVIS-Mobile-Android-alpha4
           path: |
             android-independent/preview/*.apk
             android-independent/preview/SHA256SUMS.txt

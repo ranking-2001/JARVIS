@@ -4,6 +4,13 @@ import org.junit.Test
 import java.time.LocalDateTime
 
 class AssistantCoreTest {
+    @Test fun spokenPrefix() {
+        assertEquals("qué hora es", AssistantCore.voiceRequest(" Hey, Jarvis, qué hora es "))
+        assertEquals("Hola JARVIS", AssistantCore.voiceRequest("Ey Jarvis!"))
+        assertNull(AssistantCore.voiceRequest("Hey Jarvisito"))
+        assertNull(AssistantCore.voiceRequest("Dije hey jarvis antes"))
+        assertNull(AssistantCore.voiceRequest("Anota algo"))
+    }
     private val now = LocalDateTime.of(2026,12,21,11,25)
     @Test fun recognizesSpanishPunctuation() {
         assertEquals("Son las 11:25.", AssistantCore.direct("¿QUÉ HORA ES?",now))

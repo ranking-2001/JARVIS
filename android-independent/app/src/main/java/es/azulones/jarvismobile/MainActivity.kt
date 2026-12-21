@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private val turns = mutableListOf<Turn>()
     private val messages = mutableListOf<Pair<String, String>>()
     private val pickModel = 100
+    private var resumeMic = false
     private val requestMic = 101
     private val requestNotify = 102
     private var leftScreen = false
@@ -93,7 +94,7 @@ class MainActivity : Activity() {
         root.addView(tabs)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(body,LinearLayout.LayoutParams(-1,0,1f))
-        messages.add("JARVIS" to "A su servicio, señor. Pulsa Estado para probar el chat. También puedes escribir «Anota repasar Historia» o «Recuérdame en 30 minutos estudiar». Para preguntas abiertas, pulsa Modelo.")
+        messages.add("JARVIS" to "A su servicio, señor. Pulsa Mic y di «Hey Jarvis, qué hora es» para enviar la pregunta directamente. También puedes escribir «Anota repasar Historia» o «Recuérdame en 30 minutos estudiar». Para preguntas abiertas, pulsa Modelo.")
         changeTab("Chat")
         // The engine is selected explicitly; no automatic loading or microphone.
         tts = TextToSpeech(this) { result ->
@@ -204,6 +205,7 @@ class MainActivity : Activity() {
             busy -> "Procesando en el teléfono"
             modelReady -> "Modelo cargado"
             local.hasModel -> "Pulsa Modelo para cargar el archivo guardado"
+            local.includesQwen -> "Pulsa Modelo y elige Preparar Qwen3"
             else -> "Para preguntas abiertas, importa un archivo .litertlm en Modelo"
         }
         val report = listOf(
@@ -329,6 +331,7 @@ class MainActivity : Activity() {
     }
     private fun modelMenu() {
         val options=mutableListOf("Seleccionar archivo de modelo (.litertlm)")
+        if(local.includesQwen && !local.hasModel) options.add(0,"Preparar Qwen3")
         if(local.hasModel && !modelReady) options.add("Cargar modelo guardado")
         if(modelReady) options.add("Liberar memoria de IA")
         if(local.hasModel) options.add("Eliminar modelo del teléfono")
@@ -336,6 +339,17 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Modelo local")
             .setItems(options.toTypedArray()) { _, i ->
                 when(options[i]) {
+                    "Preparar Qwen3" -> AlertDialog.Builder(this).setTitle("Qwen3 · 0,6B")
+                        .setMessage("La copia local ocupa unos 614 MB adicionales. Funciona sin Internet y puede equivocarse. Si borras la copia, el original seguirá dentro de la app.")
+                        .setNegativeButton("Cancelar",null)
+                        .setPositiveButton("Preparar") { _,_ ->
+                            work("CARGANDO", {
+                                local.prepareQwen { bytes ->
+                                    runOnUiThread { if(!isDestroyed) status.text="Preparando Qwen3 · ${bytes / 1_000_000} MB" }
+                                }
+                                "Qwen3 preparado."
+                            }) { modelReady=true; say(it) }
+                        }.show()
                     "Seleccionar archivo de modelo (.litertlm)" -> {
                         AlertDialog.Builder(this).setTitle("Importar modelo")
                             .setMessage("Selecciona un archivo LiteRT-LM de confianza que tengas autorizado. Se guardará en el espacio privado de JARVIS. No se descargará nada automáticamente.")
@@ -380,6 +394,7 @@ class MainActivity : Activity() {
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),requestMic);return
         }
+        val emptyAtStart = input?.text.isNullOrBlank()
         tts?.stop()
         try {
             val r=SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
@@ -395,7 +410,17 @@ class MainActivity : Activity() {
                     if(recognition !== r) return
                     val heard=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     stopRecognition()
-                    if(heard!=null && tab=="Chat") input?.setText(AssistantCore.clean(heard,AssistantCore.maxInput))
+                    if(heard == null || tab!="Chat" || leftScreen || busy) return
+                    val request = AssistantCore.voiceRequest(heard)
+                    if(emptyAtStart && input?.text.isNullOrBlank() && request != null && request.length <= AssistantCore.maxInput) {
+                        input?.setText(request)
+                        sendMessage()
+                    } else {
+                        input?.let { field ->
+                            if(field.text.isNotBlank()) field.append(" ")
+                            field.append(AssistantCore.clean(heard,AssistantCore.maxInput))
+                        }
+                    }
                 }
                 override fun onPartialResults(partialResults:Bundle?) {}
                 override fun onEvent(eventType:Int,params:Bundle?) {}
@@ -415,7 +440,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code:Int, permissions:Array<out String>, results:IntArray) {
         super.onRequestPermissionsResult(code,permissions,results)
         if(results.firstOrNull()!=PackageManager.PERMISSION_GRANTED) { say("Permiso no concedido.");return }
-        if(code==requestMic && tab=="Chat") startRecognition()
+        if(code==requestMic && tab=="Chat") { if(leftScreen) resumeMic=true else startRecognition() }
         if(code==requestNotify) { reschedule(); if(tab=="Agenda") changeTab("Agenda") }
     }
 
@@ -503,7 +528,7 @@ class MainActivity : Activity() {
             PrivateStore.read(this).reminders.filterNot { it.notified }.forEach { ReminderScheduler.schedule(this,it) }
         }
     }
-    override fun onResume() { super.onResume();leftScreen=false;reschedule() }
+    override fun onResume() { super.onResume();leftScreen=false;reschedule(); if(resumeMic) { resumeMic=false; startRecognition() } }
     override fun onPause() { leftScreen=true;stopRecognition();tts?.stop();super.onPause() }
     override fun onDestroy() {
         stopRecognition();tts?.stop();tts?.shutdown();tts=null

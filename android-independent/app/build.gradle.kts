@@ -5,13 +5,14 @@ plugins {
 android {
     namespace = "es.azulones.jarvismobile"
     compileSdk = 36
+    androidResources { noCompress += "litertlm" }
     defaultConfig {
         applicationId = "es.azulones.jarvismobile"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 31
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.0-alpha3"
+        versionCode = 4
+        versionName = "1.0.0-alpha4"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

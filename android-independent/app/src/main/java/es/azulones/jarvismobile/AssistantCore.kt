@@ -26,6 +26,14 @@ object AssistantCore {
         Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
             .replace(Regex("\\p{M}"), "").trim().trimEnd('?', '.', '!').trimStart('¿', '¡')
 
+    private val activation = Regex("""^(?:hey|ey)[\s,]+jarvis(?:[\s,.:!?¿¡]+|$)""", RegexOption.IGNORE_CASE)
+
+    fun voiceRequest(transcript: String): String? {
+        val phrase = transcript.trim()
+        val prefix = activation.find(phrase) ?: return null
+        return phrase.drop(prefix.value.length).trim().ifEmpty { "Hola JARVIS" }
+    }
+
     fun direct(input: String, now: LocalDateTime): String? =
         when (normalize(input)) {
             "hola", "hola jarvis", "buenas", "hey jarvis" -> "A su servicio. ¿En qué puedo ayudarle, señor?"

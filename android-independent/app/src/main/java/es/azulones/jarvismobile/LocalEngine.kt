@@ -21,6 +21,15 @@ class LocalEngine(private val context: Context) : AutoCloseable {
     private var engine: Engine? = null
     val hasModel: Boolean get() = model.isFile && AssistantCore.modelSizeOk(model.length())
 
+    val bundled = "Qwen3-0.6B.litertlm"
+    val includesQwen by lazy { context.assets.list("")?.contains(bundled) == true }
+
+    fun prepareQwen(progress: (Long) -> Unit) {
+        check(!hasModel) { "Ya hay un modelo guardado." }
+        val size = context.assets.openFd(bundled).use { it.length }
+        install(size, progress) { context.assets.open(bundled) }
+    }
+
     fun memoryOk(): Boolean {
         val info = ActivityManager.MemoryInfo()
         (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
@@ -52,14 +61,18 @@ class LocalEngine(private val context: Context) : AutoCloseable {
             }
         }
         require(name.endsWith(".litertlm", ignoreCase = true)) { "Selecciona un archivo .litertlm de una fuente de confianza." }
+        install(known, progress) { resolver.openInputStream(uri) ?: error("No se pudo leer el archivo seleccionado.") }
+    }
+
+    private fun install(known: Long, progress: (Long) -> Unit, open: () -> java.io.InputStream) {
+        temporary.delete()
         val expected = if (known >= 0) known else AssistantCore.maxModelBytes
         check(AssistantCore.diskOk(StatFs(context.filesDir.path).availableBytes, expected)) {
             "Archivo demasiado grande o espacio insuficiente."
         }
-        temporary.delete()
         try {
             var n = 0L
-            val input = resolver.openInputStream(uri) ?: error("No se pudo leer el archivo seleccionado.")
+            val input = open()
             input.use { stream ->
                 temporary.outputStream().use { out ->
                     val buffer = ByteArray(256 * 1024)
