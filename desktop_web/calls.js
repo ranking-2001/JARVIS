@@ -160,6 +160,7 @@ function listen(id){
   if(id!==stamp)return;
   mic=null;if(muted)return;
   if(!phrase||/^(cuelga|colgar|terminar llamada)[.!]?$/i.test(phrase)){reset();return}
+  if(window.phoneCommand(phrase,()=>reset('Llamada con la IA finalizada')))return;
   const s=current(),model=ui.model.value;
   const memory=prefs.share?db.entries.filter(x=>x.type==='Memoria').map(x=>x.text).join('\n').slice(0,6000):'';
   try{

@@ -178,6 +178,7 @@ ui.talk.onclick=()=>{
 ui.send.onsubmit=async e=>{
  e.preventDefault();
  const prompt=ui.prompt.value.trim();if(window.inCall){show('Llamadas');return}if(busy||!prompt)return;
+ if(window.phoneCommand(prompt)){ui.prompt.value='';return}
  if(!ui.model.value)return notice('Abre Ollama con un modelo local y pulsa Actualizar modelos en Ajustes.');
  recognition?.abort();quiet();notice();busy=true;phase('think');chat();
  let s=current();let error='';

@@ -1,10 +1,18 @@
 import calls
+from unittest.mock import Mock,patch
+import os,subprocess
 import server
 import shutil
 from check import start,Fixture
 from playwright.sync_api import sync_playwright,expect
 
 assert calls.packet("02:11:22:33:44:55")==b'\xff'*6+bytes.fromhex("021122334455")*16
+with patch.object(server.sys,'platform','win32'), patch.dict(os.environ,{'SystemRoot':'C:/Windows'}), patch.object(subprocess,'run') as invoke:
+    server.launch_phone_link()
+    script=invoke.call_args.args[0][-1]
+subprocess.run(['pwsh','-NoProfile','-Command','[void][scriptblock]::Create($env:LAUNCH_SCRIPT)'],
+               env={**os.environ,'LAUNCH_SCRIPT':script},check=True)
+server.launch_phone_link=Mock()
 start(11434,Fixture)
 start(8765,server.Handler)
 calls.start(server.Handler,server.ROOT)
@@ -37,10 +45,37 @@ with sync_playwright() as pw:
     expect(a.locator('#callStatus')).to_have_text('Hola, señor.')
     assert a.evaluate("testVoice.text")=="Hola, señor."
     click(a,'Colgar')
+    a.locator('#phone > summary').click()
+    a.fill('#number','*123#')
+    click(a,'Revisar llamada')
+    expect(a.locator('#confirmPhone')).not_to_be_visible()
+    a.get_by_text('Contactos de JARVIS',exact=True).click()
+    a.fill('#alias','Mamá')
+    a.fill('#mobile','+1 202 555 0143')
+    click(a,'Guardar contacto')
+    a.reload()
+    a.locator('#model option').first.wait_for(state='attached')
+    click(a,'Chat')
+    a.fill('#prompt','Jarvis, llama a mama.')
+    click(a,'Enviar ↑')
+    expect(a.locator('#dialer')).to_have_attribute('href','tel:+12025550143')
+    click(a,'Cancelar')
+    server.launch_phone_link.assert_not_called()
+    click(a,'Llamar a JARVIS')
+    a.evaluate("()=>{testMic.onresult({results:[[{transcript:'llama a mamá'}]]});testMic.onend()}")
+    expect(a.locator('#who')).to_have_text('Mamá · +12025550143')
+    a.context.grant_permissions(['clipboard-read','clipboard-write'])
+    click(a,'Copiar y abrir Enlace Móvil')
+    expect(a.locator('#result')).to_contain_text('Ctrl+V')
+    assert a.evaluate("navigator.clipboard.readText()")=='+12025550143'
+    server.launch_phone_link.assert_called_once_with()
+    click(a,'Cancelar')
+    print('Phone Link script parsed, simulated handoff, clipboard, voice and cancellation passed',flush=True)
     click(a,'Emparejar dispositivo')
     a.locator('#ticket svg').wait_for()
     url=a.input_value('#ticket input')
     b.goto(url)
+    assert b.request.post(calls.LOCAL+'/phone-link',data={'open':True}).status==403
     assert b.request.get(calls.LOCAL+'/models').status==404
     click(b,'Vincular')
     expect(a.locator('#callStatus')).to_have_text('Vinculado')

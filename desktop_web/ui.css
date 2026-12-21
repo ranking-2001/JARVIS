@@ -46,3 +46,12 @@ article.user{background:#123648;margin-left:12%}article.done{text-decoration:lin
 #ticket input{width:100%}#ticket svg{display:block;width:min(224px,100%);height:auto;margin:12px auto;background:white}
 #callPanel label{display:block;color:var(--muted);margin:14px 0}
 #callPanel details{margin-top:24px}#callPanel summary{cursor:pointer}
+#phone{border-top:1px solid var(--edge);padding:16px 0}
+#phone>summary{font-size:17px;color:var(--a)}
+#phone input{display:block;width:100%;margin-top:5px}
+#phone button,#confirmPhone strong{overflow-wrap:anywhere}
+#phone #info,#confirmPhone #result{color:var(--a)}
+#confirmPhone{white-space:normal}
+#confirmPhone strong{letter-spacing:1px}
+#confirmPhone button,#confirmPhone a{display:block;margin:10px 0;width:100%;text-align:center;padding:11px}
+#confirmPhone a{color:var(--a)}

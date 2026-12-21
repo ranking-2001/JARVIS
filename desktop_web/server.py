@@ -1,5 +1,7 @@
 """Private desktop UI for the local JARVIS engine."""
 import json
+import os
+import subprocess
 import calls
 import sys
 import threading
@@ -13,6 +15,29 @@ from core.local_chat import LocalChat, installed_models
 
 engine_lock = threading.Lock()
 HOST = "127.0.0.1:8765"
+
+
+def launch_phone_link():
+    """Only launch the local Windows package. Never pass user data to the shell."""
+    if sys.platform != "win32":
+        raise RuntimeError("Enlace Móvil requiere Windows. Usa el marcador del sistema.")
+    base = Path(os.environ["SystemRoot"])
+    ps = base / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    script = (
+        "$ErrorActionPreference='Stop';"
+        "$pkg=Get-AppxPackage -Name Microsoft.YourPhone | Select-Object -First 1;"
+        "if (!$pkg) {exit 2};"
+        "$app=(Get-AppxPackageManifest -Package $pkg.PackageFullName).Package.Applications.Application | "
+        "Sort-Object { $_.Id -ne 'App' } | Select-Object -First 1;"
+        "if (!$app) {exit 3};"
+        "Start-Process -FilePath ($env:SystemRoot+'\\explorer.exe') "
+        "-ArgumentList ('shell:AppsFolder\\'+$pkg.PackageFamilyName+'!'+$app.Id)"
+    )
+    try:
+        subprocess.run([str(ps), "-NoProfile", "-NonInteractive", "-Command", script],
+                       check=True, timeout=12, capture_output=True, creationflags=0x08000000)
+    except (OSError,subprocess.SubprocessError) as exc:
+        raise RuntimeError("Abre Enlace Móvil desde Inicio y selecciona Llamadas.") from exc
 
 
 def models():
@@ -57,7 +82,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("Host") != HOST:
             return self.send(403, {})
-        files = {"/calls.js": ("calls.js", "text/javascript"), "/": ("index.html", "text/html"), "/ui.css": ("ui.css","text/css"),
+        files = {"/phone.js": ("phone.js", "text/javascript"), "/calls.js": ("calls.js", "text/javascript"), "/": ("index.html", "text/html"), "/ui.css": ("ui.css","text/css"),
                  "/app.js": ("app.js","text/javascript")}
         if self.path in files:
             name, mime = files[self.path]
@@ -72,7 +97,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/signal" and self.headers.get("Host")==HOST:
             return calls.handle(self,True)
-        if (self.path != "/chat" or self.headers.get("Host") != HOST or
+        if (self.path not in ("/chat", "/phone-link") or self.headers.get("Host") != HOST or
             self.headers.get("Origin") != "http://" + HOST or
             self.headers.get_content_type() != "application/json"):
             return self.send(403, {})
@@ -83,7 +108,13 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(n))
             if not isinstance(data, dict):
                 raise ValueError("Petición inválida.")
-            result = ask(data)
+            if self.path == "/phone-link":
+                if data != {"open": True} or self.headers.get("X-Jarvis-Desktop") != "phone":
+                    return self.send(403, {})
+                launch_phone_link()
+                result = {"requested": True}
+            else:
+                result = ask(data)
         except (ValueError, RuntimeError) as err:
             return self.send(400, {"error":str(err)[:300]})
         except Exception:
