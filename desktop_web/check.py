@@ -42,12 +42,33 @@ if __name__=="__main__":
         p.on("pageerror",lambda e: errors.append(str(e)))
         p.on("dialog",lambda d:d.accept())
         url="http://"+server.HOST
+        if not real:
+            p.add_init_script("""
+                window.SpeechRecognition=class {
+                    start(){window.testMic=this}
+                    abort(){this.onend()}
+                    stop(){this.onresult({results:[[{transcript:'prueba de voz'}]]});this.onend()}
+                };
+                Object.defineProperty(window,'speechSynthesis',{value:{
+                    getVoices:()=>[],cancel:()=>{},speak:u=>{window.testVoice=u}
+                }});
+            """)
         p.goto(url)
         assert p.request.post(url+"/chat",data={"prompt":"x"}).status==403
         p.locator("#model option").first.wait_for(state="attached")
         def click(name):
             p.get_by_role('button',name=name,exact=True).click(timeout=4000)
         if not real:
+            click('Activar micrófono')
+            assert p.inner_text('#phase')=='ESCUCHANDO'
+            click('Detener dictado')
+            assert p.input_value('#prompt')=='prueba de voz'
+            click('Ajustes')
+            click('Probar voz')
+            assert p.inner_text('#phase')=='RESPONDIENDO'
+            click('Silenciar')
+            assert p.inner_text('#phase')=='EN ESPERA'
+            print('Simulated browser speech controls passed',flush=True)
             for page in ['Memoria','Notas','Tareas']:
                 click(page)
                 p.fill('#value','Ejemplo '+page)
