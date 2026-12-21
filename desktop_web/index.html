@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JARVIS · Escritorio</title><link rel="stylesheet" href="/ui.css"><script defer src="/app.js"></script>
+<body><header><strong>J A R V I S</strong><span>ESCRITORIO &nbsp; / &nbsp; 01</span><time id="clock"></time></header>
+<main>
+<aside><button id="new">＋ Nueva conversación</button><nav></nav>
+<label for="search">HISTORIAL</label><input id="search" placeholder="Buscar conversación"><div id="history"></div></aside>
+<div id="core" data-mode="idle">
+<div class="radar"><i></i><i></i><i></i><i></i><i></i><em></em></div>
+<strong id="phase" role="status">EN ESPERA</strong><small id="modelState">Consultando Ollama…</small>
+<button id="talk">Activar micrófono</button>
+</div>
+<section><h1 id="title"></h1><div id="notice" role="alert" hidden></div>
+<div id="chat"><div id="thread" role="log"></div>
+<form id="send"><textarea id="prompt" rows="2" required maxlength="8000" aria-label="Mensaje" placeholder="Pregunta a JARVIS…"></textarea><button>Enviar ↑</button></form></div>
+<div hidden id="records"><form id="edit"><textarea id="value" required maxlength="1500" placeholder="Escribe aquí…" aria-label="Contenido"></textarea>
+<input type="datetime-local" aria-label="Fecha y hora" id="due"><button id="save">Añadir</button><button type="button" id="cancel" hidden>Cancelar</button></form><div id="items"></div></div>
+<div hidden id="settings">
+<label>Modelo local<select id="model"></select></label><button id="refresh">Actualizar modelos</button>
+<label><input type="checkbox" id="light"> Liberar el modelo después de responder</label>
+<label><input type="checkbox" id="share"> Incluir mi memoria en las consultas locales</label>
+<label><input type="checkbox" id="speak"> Leer las respuestas en voz alta</label>
+<label>Voz del sistema<select id="voice"></select></label><button id="test">Probar voz</button>
+<p>El dictado requiere permiso y el navegador podría procesar el audio por Internet. Revisa el texto antes de enviarlo.</p>
+<button id="notify">Permitir notificaciones</button>
+<p>Los avisos se comprueban con la página abierta y al volver. Historial y datos se guardan en este perfil del navegador, sin cifrado adicional.</p>
+</div></section>
+</main><dialog id="alerts"><h2>Recordatorios</h2><div id="pending"></div><button id="ack">Entendido</button></dialog>
+</body></html>

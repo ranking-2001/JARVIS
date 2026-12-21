@@ -1,0 +1,36 @@
+name: JARVIS desktop web
+on:
+  push:
+    branches: [development/desktop-web]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Python and JavaScript
+        run: |
+          python -m py_compile desktop_web/*.py
+          node --check desktop_web/app.js
+          pip install playwright
+      - name: Browser, persistence and permissions
+        run: python desktop_web/check.py
+      - name: Package PC launcher
+        run: |
+          mkdir -p package/core package/desktop_web
+          cp core/__init__.py core/local_chat.py package/core/
+          cp JARVIS_WEB.cmd NOTICE.md package/
+          cp desktop_web/{app.js,index.html,ui.css,server.py,README.md} package/desktop_web/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Web-PC
+          path: package/
+      - name: Test real local generation
+        run: |
+          docker run -d --name localmodel -p 127.0.0.1:11434:11434 ollama/ollama:latest
+          curl --retry 12 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:11434/api/tags
+          docker exec localmodel ollama pull smollm2:135m
+          REAL_OLLAMA=1 python desktop_web/check.py
