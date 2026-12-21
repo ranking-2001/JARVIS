@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   browser:
     runs-on: ubuntu-latest
@@ -23,22 +24,32 @@ jobs:
         run: python desktop_web/check.py
       - name: WebRTC, AI call and device pairing
         run: python desktop_web/check_calls.py
-      - name: Package PC launcher
+      - name: Minimal source distribution
         run: |
-          mkdir -p package/core package/desktop_web
-          cp core/__init__.py core/local_chat.py package/core/
-          cp JARVIS_WEB.cmd NOTICE.md package/
-          cp desktop_web/{app.js,incoming.js,phone.js,calls.js,calls.py,guest.html,index.html,ui.css,server.py,README.md} package/desktop_web/
-          pip install --no-deps --target package/desktop_web segno
-      - uses: actions/upload-artifact@v4
-        with:
-          name: JARVIS-Web-PC
-          path: package/
+          python desktop_web/package_source.py
+          cp -r package testcopy
+          cp desktop_web/check.py testcopy/desktop_web/
+          docker pull clamav/clamav:stable
+          docker run --rm --entrypoint clamscan -v "$PWD/package:/scan:ro" clamav/clamav:stable --recursive /scan
       - name: Test real local generation
         run: |
           docker run -d --name localmodel -p 127.0.0.1:11434:11434 ollama/ollama:latest
           curl --retry 12 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:11434/api/tags
           docker exec localmodel ollama pull qwen2.5:1.5b
-          cp desktop_web/check.py package/desktop_web/
-          cd package
+          cd testcopy
           REAL_OLLAMA=1 python desktop_web/check.py
+      - uses: actions/upload-artifact@v4
+        id: source
+        with:
+          name: JARVIS-Web-Fuentes
+          path: package/
+      - name: Verify and scan the exact downloadable archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.source.outputs.artifact-id }}
+          DIGEST: ${{ steps.source.outputs.artifact-digest }}
+        run: |
+          mkdir verify
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > verify/JARVIS-Web-Fuentes.zip
+          echo "$DIGEST  verify/JARVIS-Web-Fuentes.zip" | sha256sum -c -
+          docker run --rm --entrypoint clamscan -v "$PWD/verify:/scan:ro" clamav/clamav:stable --scan-archive=yes /scan/JARVIS-Web-Fuentes.zip

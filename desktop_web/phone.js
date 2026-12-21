@@ -24,7 +24,7 @@ dialog.innerHTML=`<h2>Confirmar llamada</h2><strong id="who"></strong>
 <p>Windows usará tu marcador predeterminado. Puede llamar de inmediato y aplicar tu tarifa.</p>
 <a id="dialer">Llamar</a>
 <button id="back" autofocus>Cancelar</button>
-<button id="openPhone">Copiar y abrir Enlace Móvil</button>
+<button id="openPhone">Copiar número</button>
 <p role="status" id="result"></p>`;
 const get=id=>document.getElementById(id);
 get('callPanel').append(area);
@@ -90,10 +90,7 @@ get('openPhone').onclick=async e=>{
  try{
   await navigator.clipboard.writeText(number);
   if(!dialog.open||number!==target)return;
-  get('result').textContent='Número copiado. Abriendo Enlace Móvil…';
-  const res=await fetch('/phone-link',{method:'POST',headers:{'Content-Type':'application/json','X-Jarvis-Desktop':'phone'},body:'{"open":true}'});
-  const data=await res.json();
-  if(dialog.open&&target===number)get('result').textContent=res.ok?'En Llamadas, pega el número con Ctrl+V, revísalo y pulsa llamar.':data.error||'Abre Enlace Móvil desde Inicio.';
+  get('result').textContent='Número copiado. Abre Enlace Móvil → Llamadas, pega con Ctrl+V y revisa el número.';
  }catch{get('result').textContent='Copia el número manualmente y abre Enlace Móvil → Llamadas.'}
  finally{button.disabled=false}
 };

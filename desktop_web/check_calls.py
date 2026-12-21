@@ -1,18 +1,10 @@
 import calls
-from unittest.mock import Mock,patch
-import os,subprocess
 import server
 import shutil
 from check import start,Fixture
 from playwright.sync_api import sync_playwright,expect
 
 assert calls.packet("02:11:22:33:44:55")==b'\xff'*6+bytes.fromhex("021122334455")*16
-with patch.object(server.sys,'platform','win32'), patch.dict(os.environ,{'SystemRoot':'C:/Windows'}), patch.object(subprocess,'run') as invoke:
-    server.launch_phone_link()
-    script=invoke.call_args.args[0][-1]
-subprocess.run(['pwsh','-NoProfile','-Command','[void][scriptblock]::Create($env:LAUNCH_SCRIPT)'],
-               env={**os.environ,'LAUNCH_SCRIPT':script},check=True)
-server.launch_phone_link=Mock()
 start(11434,Fixture)
 start(8765,server.Handler)
 calls.start(server.Handler,server.ROOT)
@@ -89,17 +81,17 @@ with sync_playwright() as pw:
     click(a,'Enviar ↑')
     expect(a.locator('#dialer')).to_have_attribute('href','tel:+12025550143')
     click(a,'Cancelar')
-    server.launch_phone_link.assert_not_called()
+
     click(a,'Llamar a JARVIS')
     a.evaluate("()=>{testMic.onresult({results:[[{transcript:'llama a mamá'}]]});testMic.onend()}")
     expect(a.locator('#who')).to_have_text('Mamá · +12025550143')
     a.context.grant_permissions(['clipboard-read','clipboard-write'])
-    click(a,'Copiar y abrir Enlace Móvil')
+    click(a,'Copiar número')
     expect(a.locator('#result')).to_contain_text('Ctrl+V')
     assert a.evaluate("navigator.clipboard.readText()")=='+12025550143'
-    server.launch_phone_link.assert_called_once_with()
+    assert a.request.post('http://127.0.0.1:8765/phone-link',data={'open':True},headers={'Origin':'http://127.0.0.1:8765','X-Jarvis-Desktop':'phone'}).status==403
     click(a,'Cancelar')
-    print('Phone Link script parsed, simulated handoff, clipboard, voice and cancellation passed',flush=True)
+    print('No shell endpoint, clipboard, voice and cancellation passed',flush=True)
     click(a,'Emparejar dispositivo')
     a.locator('#ticket svg').wait_for()
     url=a.input_value('#ticket input')

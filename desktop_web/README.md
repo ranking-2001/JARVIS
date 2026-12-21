@@ -1,6 +1,6 @@
 # JARVIS Web para PC
 
-Extrae el ZIP completo. Con Python 3.11 o 3.12 y Ollama instalados, abre Ollama y ejecuta JARVIS_WEB.cmd desde la raíz. También funciona con python desktop_web/server.py. Mantén la consola abierta. Si no aparece la ventana, visita http://127.0.0.1:8765 en el mismo PC. Cierra el servidor con Ctrl+C. No requiere instalar paquetes de Python para usar la aplicación.
+Extrae el ZIP completo. Con Python 3.11 o 3.12 y Ollama instalados, abre Ollama y ejecuta `python desktop_web/server.py` desde la carpeta extraída. El paquete de código fuente no incluye lanzador de Windows. Mantén la consola abierta. Si no aparece la ventana, visita http://127.0.0.1:8765 en el mismo PC. Cierra el servidor con Ctrl+C. No requiere instalar paquetes de Python para usar la aplicación.
 
 En Ajustes pulsa Actualizar modelos y selecciona uno ya instalado en Ollama. Si no tienes ninguno, puedes obtener un modelo gratuito con `ollama pull qwen2.5:1.5b` (requiere Internet y espacio en disco). La aplicación no descarga modelos. Las respuestas se generan mediante core/local_chat.py. Usa hasta cuatro intercambios anteriores y, solo si lo activas, hasta 6000 caracteres de memoria. Las notas no se añaden al contexto. El modelo no ejecuta acciones. Usa los paneles para gestionar datos.
 
@@ -24,7 +24,7 @@ El navegador del invitado necesita HTTPS de confianza y una ruta de audio direct
 
 ```powershell
 $env:JARVIS_CALL_ORIGIN = "https://equipo.ejemplo.ts.net"
-.\JARVIS_WEB.cmd
+python desktop_web/server.py
 ```
 
 Escanea el nuevo QR desde un dispositivo autorizado de la red privada y pulsa Vincular. No compartas la invitación. El invitado solo recibe la página de audio y señalización. No hay acceso remoto al historial, modelo o encendido. Sin servidores TURN algunas redes bloquean el audio. No hay llamadas de operadora ni recepción garantizada en segundo plano.
@@ -33,7 +33,7 @@ Escanea el nuevo QR desde un dispositivo autorizado de la red privada y pulsa Vi
 
 Para despertar otro PC de tu red doméstica configura en el equipo emisor encendido, antes de abrir JARVIS, la variable de sesión de PowerShell `$env:JARVIS_WAKE_MAC = "02:11:22:33:44:55"`, sustituyendo el ejemplo por la MAC del receptor autorizado. En Llamadas pulsa Despertar otro PC y confirma. Se envía un paquete UDP de difusión al puerto 9. El receptor debe ser compatible y tener Wake-on-LAN habilitado. Un PC apagado no puede ejecutar este servidor para despertarse a sí mismo.
 
-El ZIP de pruebas incluye Segno para el QR. Desde el código fuente, instala segno con `python -m pip install segno` o usa el enlace escrito.
+El ZIP no incluye dependencias adicionales. Usa el enlace escrito. El QR solo aparece si Segno ya está disponible.
 
 ## Llamadas telefónicas en Windows 11
  
@@ -43,7 +43,7 @@ Vincula tu Android en Enlace Móvil, activa Bluetooth en ambos equipos y comprue
 
 En JARVIS abre Llamadas → Teléfono · SIM del móvil. Introduce el número o guarda un alias en Contactos de JARVIS. Para preparar una llamada puedes escribir «Jarvis, llama a mamá» y pulsar Enviar, o decirlo durante una sesión con la IA. La agenda de alias se guarda en el navegador de este PC. El dictado puede procesar audio en servidores del navegador. Las órdenes reconocidas se resuelven antes de consultar a Ollama.
 
-Comprueba siempre el número. **Copiar y abrir Enlace Móvil** copia el número al portapapeles y solicita a Windows que abra la aplicación de Microsoft. En Llamadas pega con Ctrl+V y pulsa el botón de llamada. Si Windows no abre la aplicación, hazlo desde Inicio. **Llamar** solicita el controlador de enlaces tel: elegido en tu ordenador. Puede abrir otra aplicación o iniciar la llamada inmediatamente. Usa la primera opción para elegir específicamente Enlace Móvil.
+Comprueba siempre el número. **Copiar número** copia el número al portapapeles. Abre Enlace Móvil manualmente. En Llamadas pega con Ctrl+V y pulsa el botón de llamada. **Llamar** solicita el controlador de enlaces tel: elegido en tu ordenador. Puede abrir otra aplicación o iniciar la llamada inmediatamente. Usa la primera opción para elegir específicamente Enlace Móvil.
 
 La tarifa es la de tu operador si usas la SIM. JARVIS no confirma que la llamada se haya establecido ni controla su audio o finalización. Los números cortos, códigos especiales y extensiones quedan fuera del marcador. Para emergencias usa el teléfono directamente.
 
