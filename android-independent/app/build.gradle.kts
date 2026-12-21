@@ -14,6 +14,18 @@ android {
         versionCode = 5
         versionName = "1.0.0-alpha5"
     }
+    buildTypes {
+        create("call") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".call"
+            versionNameSuffix = "-call"
+            matchingFallbacks += listOf("release")
+        }
+    }
+    sourceSets {
+        getByName("debug").java.srcDir("src/offline/java")
+        getByName("release").java.srcDir("src/offline/java")
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

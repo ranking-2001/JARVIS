@@ -27,7 +27,39 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 
+interface PhonePanel {
+    fun menu()
+    fun command(raw:String):Boolean
+    fun close()
+}
+
 class MainActivity : Activity() {
+    private var phone:PhonePanel?=null
+    private var phoneButton:Button?=null
+    private var inCall=false
+    fun callLabel(label:String?){
+        inCall=label!=null
+        phoneButton?.text=label ?: "Llamar a JARVIS  ·  Mi Acer"
+        if(!inCall){ nextTurn=null;stopRecognition();tts?.stop() }
+    }
+    private var nextTurn:String?=null
+    fun callGreeting(){
+        if(tab!="Chat") changeTab("Chat")
+        val welcome="Señor, ¿qué necesita?"
+        if(localVoice) callReport(welcome)
+        else { append("JARVIS",welcome); startRecognition() }
+    }
+    private fun speakLine(message:String){
+        val id=UUID.randomUUID().toString()
+        nextTurn=if(inCall) id else null
+        tts?.speak(message.take(3000),TextToSpeech.QUEUE_FLUSH,null,id)
+    }
+    fun callReport(message:String){
+        if(isDestroyed || isFinishing) return
+        append("JARVIS",message)
+        if(inCall && !leftScreen && localVoice && recognition==null)
+            speakLine(message)
+    }
     private val bg = Color.rgb(7,18,30)
     private val panel = Color.rgb(15,35,51)
     private val cyan = Color.rgb(101,228,246)
@@ -93,6 +125,11 @@ class MainActivity : Activity() {
             tabs.addView(button(label,false) { changeTab(label) }, LinearLayout.LayoutParams(0,dp(48),1f))
         }
         root.addView(tabs)
+        phone=createPanel(this)
+        phone?.let { panel ->
+            phoneButton=button("Llamar a JARVIS  ·  Mi Acer",false){ stopRecognition();panel.menu() }
+            root.addView(phoneButton)
+        }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(body,LinearLayout.LayoutParams(-1,0,1f))
         messages.add("JARVIS" to "A su servicio, señor. Pulsa Mic y di «Hey Jarvis, qué hora es» para enviar la pregunta directamente. También puedes escribir «Anota repasar Historia» o «Recuérdame en 30 minutos estudiar». Para preguntas abiertas, pulsa Modelo.")
@@ -105,6 +142,19 @@ class MainActivity : Activity() {
                 localVoice = voice != null && tts?.setVoice(voice) == TextToSpeech.SUCCESS
             }
         }
+        if(phone!=null) tts?.setOnUtteranceProgressListener(object:android.speech.tts.UtteranceProgressListener(){
+            override fun onStart(id:String?) {}
+            override fun onError(id:String?) {}
+            override fun onDone(id:String?){
+                root.postDelayed({
+                    if(id!=null && id==nextTurn && inCall && !leftScreen && !isDestroyed &&
+                        recognition==null && input?.text.isNullOrBlank() && hasWindowFocus()){
+                        nextTurn=null
+                        startRecognition()
+                    }
+                },350)
+            }
+        })
         refreshState()
     }
 
@@ -308,6 +358,7 @@ class MainActivity : Activity() {
         val question=AssistantCore.clean(input?.text?.toString().orEmpty(),AssistantCore.maxInput)
         if(question.isBlank()) return
         input?.setText(""); stopRecognition()
+        if(phone?.command(question)==true) return
         val action = Commands.parse(question,java.time.ZonedDateTime.now())
         if (action != null) {
             handleCommand(action,question)
@@ -330,8 +381,8 @@ class MainActivity : Activity() {
         append("JARVIS",answer)
         turns.add(Turn(question,answer))
         if(turns.size>6) turns.removeAt(0)
-        if(!WakeService.active && !leftScreen && speakingEnabled && localVoice)
-            tts?.speak(answer.take(3000),TextToSpeech.QUEUE_FLUSH,null,UUID.randomUUID().toString())
+        if(!WakeService.active && !leftScreen && (speakingEnabled || inCall) && localVoice)
+            speakLine(answer)
     }
     private fun modelMenu() {
         val options=mutableListOf("Seleccionar archivo de modelo (.litertlm)")
@@ -372,7 +423,7 @@ class MainActivity : Activity() {
                             work("CARGANDO",{local.remove();"Modelo eliminado."}) { say(it) }
                         }.show()
                     else -> AlertDialog.Builder(this).setTitle("IA 100 % local")
-                        .setMessage("LiteRT-LM (CPU). Empieza con un modelo pequeño de 0,6–1B parámetros. La aplicación no tiene permiso de Internet. Su rendimiento y compatibilidad dependen del teléfono. Sin modelo solo funcionan las órdenes básicas.")
+                        .setMessage("LiteRT-LM (CPU). Empieza con un modelo pequeño de 0,6–1B parámetros. La inferencia se realiza en el teléfono. Su rendimiento y compatibilidad dependen del teléfono. Sin modelo solo funcionan las órdenes básicas.")
                         .setPositiveButton("Entendido",null).show()
                 }
             }.show()
@@ -422,6 +473,7 @@ class MainActivity : Activity() {
     }
 
     private fun startRecognition() {
+        nextTurn=null
         if(WakeService.active) return say("Detén primero la escucha de Hey Jarvis.")
         if(busy || tab!="Chat" || leftScreen) return
         if(recognition!=null) { stopRecognition(); return }
@@ -448,7 +500,7 @@ class MainActivity : Activity() {
                     val heard=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     stopRecognition()
                     if(heard == null || tab!="Chat" || leftScreen || busy) return
-                    val request = AssistantCore.voiceRequest(heard)
+                    val request = AssistantCore.voiceRequest(heard) ?: heard.takeIf { inCall }
                     if(emptyAtStart && input?.text.isNullOrBlank() && request != null && request.length <= AssistantCore.maxInput) {
                         input?.setText(request)
                         sendMessage()
@@ -568,7 +620,9 @@ class MainActivity : Activity() {
     }
     override fun onResume() { super.onResume();leftScreen=false;WakeService.changed=::wakeChanged;wakeChanged();reschedule(); if(resumeMic) { resumeMic=false; startRecognition() } }
     override fun onPause() { leftScreen=true;WakeService.changed=null;stopRecognition();tts?.stop();super.onPause() }
+    override fun onStop(){ if(inCall) phoneButton?.performClick(); super.onStop() }
     override fun onDestroy() {
+        phone?.close()
         stopRecognition();tts?.stop();tts?.shutdown();tts=null
         executor.execute { runCatching { local.close() } };executor.shutdown();super.onDestroy()
     }
