@@ -4,6 +4,14 @@ import org.junit.Test
 import java.time.LocalDateTime
 
 class AssistantCoreTest {
+    @Test fun wakeAndHistory() {
+        assertTrue(AssistantCore.isWake("Hey Jarvis"))
+        assertFalse(AssistantCore.isWake("Hey Jarvisito"))
+        assertFalse(AssistantCore.isWake("dije hey jarvis antes"))
+        val context=AssistantCore.prompt("sigue",(1..7).map { Turn("tema$it","OK") },emptyList())
+        assertFalse(context.contains("tema1"))
+        assertTrue(context.indexOf("tema2") in 0 until context.indexOf("tema7"))
+    }
     @Test fun spokenPrefix() {
         assertEquals("qué hora es", AssistantCore.voiceRequest(" Hey, Jarvis, qué hora es "))
         assertEquals("Hola JARVIS", AssistantCore.voiceRequest("Ey Jarvis!"))
@@ -33,7 +41,7 @@ class AssistantCoreTest {
         assertFalse(AssistantCore.diskOk(650_000_000L,613_722_264L))
     }
     @Test fun contextBoundedAndMemoryExplicit() {
-        val history=(0..4).map { Turn("question$it","answer$it") }
+        val history=(0..7).map { Turn("question$it","answer$it") }
         val prompt=AssistantCore.prompt("new",history,listOf("nota"))
         assertFalse(prompt.contains("question0"))
         assertTrue(prompt.contains("question4"))

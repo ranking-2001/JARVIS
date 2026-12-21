@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- No internet, no location, no accessibility, no device administrator. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
@@ -10,6 +12,7 @@
     </queries>
     <application android:allowBackup="false" android:label="JARVIS Local"
         android:theme="@style/AppTheme" android:supportsRtl="true">
+        <service android:name=".WakeService" android:foregroundServiceType="microphone" android:exported="false" android:stopWithTask="true"/>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

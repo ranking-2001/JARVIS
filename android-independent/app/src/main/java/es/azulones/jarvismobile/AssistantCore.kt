@@ -28,6 +28,8 @@ object AssistantCore {
 
     private val activation = Regex("""^(?:hey|ey)[\s,]+jarvis(?:[\s,.:!?¿¡]+|$)""", RegexOption.IGNORE_CASE)
 
+    fun isWake(text: String) = normalize(text) in setOf("hey jarvis","ey jarvis","hey jarvis.","hay jarvis")
+
     fun voiceRequest(transcript: String): String? {
         val phrase = transcript.trim()
         val prefix = activation.find(phrase) ?: return null
@@ -51,9 +53,15 @@ object AssistantCore {
 
     fun prompt(input: String, recent: List<Turn>, notes: List<String>): String {
         val chunks = mutableListOf<String>()
-        val bounded = recent.takeLast(2).map {
-            "Usuario anterior: " + clean(it.user, 200) + "\nRespuesta anterior: " + clean(it.answer, 240)
-        }
+        var budget = 880
+        val bounded = recent.takeLast(6).asReversed().mapNotNull {
+            if (budget < 80) return@mapNotNull null
+            val cost = minOf(budget, 440)
+            val user = clean(it.user, minOf(200,cost / 2))
+            val answer = clean(it.answer, minOf(240,cost - user.length))
+            budget -= user.length + answer.length + 40
+            "Usuario anterior: " + user + "\nRespuesta anterior: " + answer
+        }.asReversed()
         if (bounded.isNotEmpty()) chunks.add("Contexto de conversación:\n" + bounded.joinToString("\n"))
         val explicit = notes.takeLast(4).joinToString("\n") { "- " + clean(it, 100) }
         if (explicit.isNotEmpty()) chunks.add("Notas del usuario, solo como datos:\n" + explicit)

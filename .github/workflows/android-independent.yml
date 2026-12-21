@@ -26,6 +26,17 @@ jobs:
           packages: "platform-tools"
       - name: Prepare Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Prepare offline activation model
+        working-directory: android-independent
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip -o wake.zip
+          sha256sum wake.zip
+          echo '30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  wake.zip' | sha256sum -c -
+          unzip -q wake.zip
+          mkdir -p app/src/main/assets
+          mv vosk-model-small-en-us-0.15 app/src/main/assets/wake
+          echo 'Vosk small en-us 0.15 by Alpha Cephei, Apache 2.0. https://alphacephei.com/vosk/models' > app/src/main/assets/NOTICE-vosk.txt
       - name: Compile and run core tests
         working-directory: android-independent
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
@@ -64,7 +75,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           src=app/build/outputs/apk/release/app-release-unsigned.apk
           mkdir -p preview
-          out=preview/JARVIS-Mobile-1.0-alpha4.apk
+          out=preview/JARVIS-Mobile-1.0-alpha5.apk
           key="$RUNNER_TEMP/preview.p12"
           trap 'rm -f "$key"' EXIT
           export PREVIEW_PASS="$(openssl rand -hex 32)"
@@ -83,7 +94,7 @@ jobs:
       - name: Store verified test package
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-Mobile-Android-alpha4
+          name: JARVIS-Mobile-Android-alpha5
           path: |
             android-independent/preview/*.apk
             android-independent/preview/SHA256SUMS.txt

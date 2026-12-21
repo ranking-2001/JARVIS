@@ -11,8 +11,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 31
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.0.0-alpha4"
+        versionCode = 5
+        versionName = "1.0.0-alpha5"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -22,6 +22,8 @@ android {
 }
 kotlin { jvmToolchain(17) }
 dependencies {
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

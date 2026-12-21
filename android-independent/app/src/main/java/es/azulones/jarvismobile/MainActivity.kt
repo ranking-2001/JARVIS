@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private val turns = mutableListOf<Turn>()
     private val messages = mutableListOf<Pair<String, String>>()
     private val pickModel = 100
+    private var wakeButton:Button?=null
     private var resumeMic = false
     private val requestMic = 101
     private val requestNotify = 102
@@ -162,6 +163,8 @@ class MainActivity : Activity() {
             if(busy) return@button say("Espera a que termine el cálculo.")
             turns.clear(); messages.clear(); changeTab("Chat")
         })
+        wakeButton=button(if(WakeService.active) "Detener" else "Hey Jarvis",false) { wakeMenu() }
+        voiceRow.addView(wakeButton)
         body.addView(voiceRow)
         val line=horizontal()
         input=field("Pregunta a JARVIS").apply { maxLines=4; setText(draft); setSelection(draft.length) }
@@ -237,6 +240,7 @@ class MainActivity : Activity() {
     private fun refreshState() {
         if(!::status.isInitialized) return
         status.text=when {
+            WakeService.active -> "Escucha local activa · máximo 10 min"
             busy -> "Procesamiento en el dispositivo · espera"
             modelReady -> "IA local preparada · sin servidor"
             local.hasModel -> "Modelo guardado · pulsa Modelo para cargar"
@@ -326,7 +330,7 @@ class MainActivity : Activity() {
         append("JARVIS",answer)
         turns.add(Turn(question,answer))
         if(turns.size>6) turns.removeAt(0)
-        if(!leftScreen && speakingEnabled && localVoice)
+        if(!WakeService.active && !leftScreen && speakingEnabled && localVoice)
             tts?.speak(answer.take(3000),TextToSpeech.QUEUE_FLUSH,null,UUID.randomUUID().toString())
     }
     private fun modelMenu() {
@@ -385,7 +389,40 @@ class MainActivity : Activity() {
         }; "Modelo preparado."}) { modelReady=true; say(it) }
     }
 
+    private fun wakeMenu() {
+        val service=Intent(this,WakeService::class.java)
+        if(WakeService.active) { stopService(service);return }
+        if(busy) return say("Espera a que termine el cálculo.")
+        stopRecognition()
+        AlertDialog.Builder(this).setTitle("Escuchar durante 10 minutos")
+            .setMessage("El micrófono seguirá activo al cambiar de app o bloquear la pantalla. Di Hey Jarvis y haz una pausa. La escucha terminará y recibirás un aviso para continuar. El audio se procesa localmente y no se guarda. Puedes detenerlo desde la notificación.")
+            .setNegativeButton("Cancelar",null).setPositiveButton("Activar") { _,_ ->
+                val required=mutableListOf(Manifest.permission.RECORD_AUDIO)
+                if(Build.VERSION.SDK_INT>=33) required.add(Manifest.permission.POST_NOTIFICATIONS)
+                val missing=required.filter { checkSelfPermission(it)!=PackageManager.PERMISSION_GRANTED }
+                when {
+                    missing.isNotEmpty() -> requestPermissions(missing.toTypedArray(),103)
+                    !WakeService.allowed(this) -> say("Activa las notificaciones de escucha y activación para continuar.")
+                    !leftScreen -> {
+                        tts?.stop()
+                        runCatching { startForegroundService(service) }.onFailure { say("No se pudo iniciar la escucha.") }
+                    }
+                }
+            }.show()
+    }
+
+    private fun wakeChanged() {
+        wakeButton?.text=if(WakeService.active) "Detener" else "Hey Jarvis"
+        refreshState()
+        if(!WakeService.active && WakeService.detected && !leftScreen) {
+            WakeService.detected=false
+            changeTab("Chat")
+            append("JARVIS","A su servicio, señor. Pulse Mic o escriba su pregunta.")
+        }
+    }
+
     private fun startRecognition() {
+        if(WakeService.active) return say("Detén primero la escucha de Hey Jarvis.")
         if(busy || tab!="Chat" || leftScreen) return
         if(recognition!=null) { stopRecognition(); return }
         if(!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
@@ -440,6 +477,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code:Int, permissions:Array<out String>, results:IntArray) {
         super.onRequestPermissionsResult(code,permissions,results)
         if(results.firstOrNull()!=PackageManager.PERMISSION_GRANTED) { say("Permiso no concedido.");return }
+        if(code==103) { say("Pulsa Hey Jarvis para iniciar la sesión con los permisos concedidos.");return }
         if(code==requestMic && tab=="Chat") { if(leftScreen) resumeMic=true else startRecognition() }
         if(code==requestNotify) { reschedule(); if(tab=="Agenda") changeTab("Agenda") }
     }
@@ -528,8 +566,8 @@ class MainActivity : Activity() {
             PrivateStore.read(this).reminders.filterNot { it.notified }.forEach { ReminderScheduler.schedule(this,it) }
         }
     }
-    override fun onResume() { super.onResume();leftScreen=false;reschedule(); if(resumeMic) { resumeMic=false; startRecognition() } }
-    override fun onPause() { leftScreen=true;stopRecognition();tts?.stop();super.onPause() }
+    override fun onResume() { super.onResume();leftScreen=false;WakeService.changed=::wakeChanged;wakeChanged();reschedule(); if(resumeMic) { resumeMic=false; startRecognition() } }
+    override fun onPause() { leftScreen=true;WakeService.changed=null;stopRecognition();tts?.stop();super.onPause() }
     override fun onDestroy() {
         stopRecognition();tts?.stop();tts?.shutdown();tts=null
         executor.execute { runCatching { local.close() } };executor.shutdown();super.onDestroy()

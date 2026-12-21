@@ -12,6 +12,22 @@ import org.junit.Assert.*
 
 @RunWith(AndroidJUnit4::class)
 class OfflineTest {
+    @Test fun localWakeModelAndConsent() {
+        val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        if(context.assets.list("")!!.contains("wake")) {
+            org.vosk.Model(WakeService.modelPath(context)).use { m ->
+                org.vosk.Recognizer(m,16000f).use { r ->
+                    r.acceptWaveForm(ShortArray(16000),16000)
+                    assertFalse(AssistantCore.isWake(org.json.JSONObject(r.finalResult).optString("text")))
+                }
+            }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            onView(withText("Hey Jarvis")).perform(click())
+            onView(withText("Cancelar")).perform(click())
+            assertFalse(WakeService.active)
+        }
+    }
     private fun submit(value:String) {
         onView(withHint("Pregunta a JARVIS")).perform(replaceText(value),closeSoftKeyboard())
         onView(withText("Enviar")).perform(click())
