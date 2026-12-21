@@ -1,5 +1,6 @@
 """Private desktop UI for the local JARVIS engine."""
 import json
+import calls
 import sys
 import threading
 import webbrowser
@@ -56,7 +57,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("Host") != HOST:
             return self.send(403, {})
-        files = {"/": ("index.html", "text/html"), "/ui.css": ("ui.css","text/css"),
+        files = {"/calls.js": ("calls.js", "text/javascript"), "/": ("index.html", "text/html"), "/ui.css": ("ui.css","text/css"),
                  "/app.js": ("app.js","text/javascript")}
         if self.path in files:
             name, mime = files[self.path]
@@ -69,6 +70,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(404, {})
 
     def do_POST(self):
+        if self.path == "/signal" and self.headers.get("Host")==HOST:
+            return calls.handle(self,True)
         if (self.path != "/chat" or self.headers.get("Host") != HOST or
             self.headers.get("Origin") != "http://" + HOST or
             self.headers.get_content_type() != "application/json"):
@@ -90,6 +93,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     with ThreadingHTTPServer(("127.0.0.1",8765),Handler) as server:
+        calls.start(Handler,ROOT)
         print("JARVIS  http://" + HOST + "   |   Ctrl+C para cerrar", flush=True)
         if "--no-browser" not in sys.argv:
             webbrowser.open("http://" + HOST)

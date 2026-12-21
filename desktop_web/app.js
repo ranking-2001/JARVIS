@@ -4,7 +4,7 @@ const ui=Object.fromEntries([...document.querySelectorAll('[id]')].map(e=>[e.id,
 const key='jarvis.desktop.v1';
 const db={sessions:[],entries:[],settings:{},...JSON.parse(localStorage.getItem(key)||'{}')};
 const prefs=db.settings;
-const pages=['Chat','Tareas','Recordatorios','Notas','Memoria','Ajustes'];
+const pages=['Chat','Tareas','Recordatorios','Notas','Memoria','Llamadas','Ajustes'];
 let page='',editing=null,busy=false,recognition=null,speech=null;
 const current=()=>db.sessions.find(s=>s.id===db.selected);
 const fmt=t=>new Date(t).toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'});
@@ -63,7 +63,8 @@ function show(next){
  page=next;notice();ui.title.textContent=page;
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.textContent===page));
  ui.chat.hidden=page!=='Chat';ui.settings.hidden=page!=='Ajustes';
- ui.records.hidden=!ui.chat.hidden||!ui.settings.hidden;
+ ui.callPanel.hidden=page!=='Llamadas';
+ ui.records.hidden=!ui.chat.hidden||!ui.settings.hidden||!ui.callPanel.hidden;
  if(page==='Chat')chat();
  else if(!ui.records.hidden){resetForm();records()}
 }
@@ -157,8 +158,9 @@ function say(text){
  u.onend=u.onerror=e=>{if(speech===u){speech=null;phase();if(e.error)notice('No se pudo reproducir la voz.')}};
  phase('reply');synth.speak(u);
 }
-ui.test.onclick=()=>{if(!busy)say('A su servicio, señor.')};
+ui.test.onclick=()=>{if(!busy&&!window.inCall)say('A su servicio, señor.')};
 ui.talk.onclick=()=>{
+ if(window.inCall){show('Llamadas');return}
  if(busy)return;
  if(speech)return quiet();
  if(recognition)return recognition.stop();
@@ -175,7 +177,7 @@ ui.talk.onclick=()=>{
 };
 ui.send.onsubmit=async e=>{
  e.preventDefault();
- const prompt=ui.prompt.value.trim();if(busy||!prompt)return;
+ const prompt=ui.prompt.value.trim();if(window.inCall){show('Llamadas');return}if(busy||!prompt)return;
  if(!ui.model.value)return notice('Abre Ollama con un modelo local y pulsa Actualizar modelos en Ajustes.');
  recognition?.abort();quiet();notice();busy=true;phase('think');chat();
  let s=current();let error='';
@@ -185,12 +187,12 @@ ui.send.onsubmit=async e=>{
   if(!s)s={id:crypto.randomUUID(),turns:[]};
   s.turns.push({role:'user',content:prompt},{role:'assistant',content:answer});s.time=Date.now();
   db.sessions=[s,...db.sessions.filter(x=>x!==s)];db.selected=s.id;ui.prompt.value='';persist();
-  phase('reply');if(prefs.speak)say(answer);
+  phase('reply');if(prefs.speak&&!window.inCall)say(answer);
  }catch(e){error=e.message}
  finally{
   busy=false;chat();
   if(error){phase();notice(error)}
-  else if(!speech)setTimeout(()=>{if(!busy&&!recognition&&!speech)phase()},1600);
+  else if(!speech)setTimeout(()=>{if(!busy&&!recognition&&!speech&&!window.inCall)phase()},1600);
  }
 };
 ui.prompt.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();ui.send.requestSubmit()}};

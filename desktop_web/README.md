@@ -11,3 +11,26 @@ Usa una sola pestaña y el mismo perfil de navegador. Los datos se guardan en lo
 ## Pruebas
 
 En un entorno de prueba con los puertos 8765 y 11434 libres, Chrome y Playwright para Python, ejecuta python desktop_web/check.py. Para probar con Ollama real, inicia el servicio con un modelo instalado y establece REAL_OLLAMA=1 en ese entorno.
+
+## JARVIS Call
+
+Abre Llamadas. Para hablar con la IA pulsa Llamar a JARVIS, confirma el dictado y di una frase cada vez. Al terminar la respuesta hablada vuelve a escuchar. Di «cuelga» o pulsa Colgar. Esta modalidad se ejecuta en el PC y necesita Ollama, dictado y síntesis del navegador. La transcripción queda en el historial del PC, sin grabar audio en JARVIS.
+
+Para hablar entre dos personas pulsa Emparejar dispositivo. De forma predeterminada el enlace sirve para probar dos ventanas del propio PC. Abre el enlace en la segunda ventana, pulsa Vincular y luego Llamar en cualquiera de ellas. La invitación dura tres minutos y solo sirve una vez. Mantén las páginas activas. Al cerrar una se pierde la vinculación. Los tonos se seleccionan por dispositivo. Usa auriculares.
+
+### Segundo dispositivo en una red privada
+
+El navegador del invitado necesita HTTPS de confianza y una ruta de audio directa. El servicio de invitados escucha únicamente en 127.0.0.1:8766. Si ya tienes una red privada con Tailscale y HTTPS autorizado, puedes ejecutar en una terminal del PC `tailscale serve 8766` y mantenerla abierta. Solo comparte el puerto de invitados. No publiques 8765 ni Ollama. En PowerShell, desde la carpeta de JARVIS, sustituye el ejemplo por el origen HTTPS privado exacto mostrado por Serve.
+
+```powershell
+$env:JARVIS_CALL_ORIGIN = "https://equipo.ejemplo.ts.net"
+.\JARVIS_WEB.cmd
+```
+
+Escanea el nuevo QR desde un dispositivo autorizado de la red privada y pulsa Vincular. No compartas la invitación. El invitado solo recibe la página de audio y señalización. No hay acceso remoto al historial, modelo o encendido. Sin servidores TURN algunas redes bloquean el audio. No hay llamadas de operadora ni recepción garantizada en segundo plano.
+
+### Wake-on-LAN
+
+Para despertar otro PC de tu red doméstica configura en el equipo emisor encendido, antes de abrir JARVIS, la variable de sesión de PowerShell `$env:JARVIS_WAKE_MAC = "02:11:22:33:44:55"`, sustituyendo el ejemplo por la MAC del receptor autorizado. En Llamadas pulsa Despertar otro PC y confirma. Se envía un paquete UDP de difusión al puerto 9. El receptor debe ser compatible y tener Wake-on-LAN habilitado. Un PC apagado no puede ejecutar este servidor para despertarse a sí mismo.
+
+El ZIP de pruebas incluye Segno para el QR. Desde el código fuente, instala segno con `python -m pip install segno` o usa el enlace escrito.
