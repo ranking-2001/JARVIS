@@ -17,7 +17,7 @@ import java.nio.file.StandardCopyOption
 /** Only invoked on the activity's single serial background executor. No network client. */
 class LocalEngine(private val context: Context) : AutoCloseable {
     private val model = File(context.filesDir, "assistant.litertlm")
-    private val temporary = File(context.filesDir, "assistant-import.tmp")
+    private val temporary = File(context.filesDir, "assistant-import.litertlm")
     private var engine: Engine? = null
     val hasModel: Boolean get() = model.isFile && AssistantCore.modelSizeOk(model.length())
 

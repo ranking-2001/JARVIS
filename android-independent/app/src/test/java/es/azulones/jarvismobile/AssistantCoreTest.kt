@@ -14,8 +14,8 @@ class AssistantCoreTest {
         assertNull(AssistantCore.direct("dame una noticia actual",now))
     }
     @Test fun validReminderBoundaries() {
-        assertEquals(60_000L,AssistantCore.validDelay("1"))
-        assertEquals(604_800_000L,AssistantCore.validDelay("10080"))
+        assertEquals(60_000L,AssistantCore.validDelay("1")!!)
+        assertEquals(604_800_000L,AssistantCore.validDelay("10080")!!)
         for(v in listOf("0","-1","10081","x","2147483648")) assertNull(AssistantCore.validDelay(v))
     }
     @Test fun modelBoundsAndDisk() {

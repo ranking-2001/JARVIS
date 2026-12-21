@@ -1,5 +1,6 @@
 name: JARVIS Android independent checks
 on:
+  workflow_dispatch:
   push:
     branches: [development/android-independent]
     paths:
