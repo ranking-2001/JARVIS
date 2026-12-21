@@ -37,6 +37,16 @@ jobs:
           mkdir -p app/src/main/assets
           mv vosk-model-small-en-us-0.15 app/src/main/assets/wake
           echo 'Vosk small en-us 0.15 by Alpha Cephei, Apache 2.0. https://alphacephei.com/vosk/models' > app/src/main/assets/NOTICE-vosk.txt
+      - name: Generate synthetic speech for emulator only
+        working-directory: android-independent
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng sox
+          mkdir -p app/src/androidTest/assets
+          for speed in 125 155 180; do
+            espeak-ng -v en-us -s "$speed" -w /tmp/sample.wav 'Hey Jarvis'
+            sox /tmp/sample.wav -r 16000 -b 16 -c 1 -e signed-integer -L -t raw "app/src/androidTest/assets/$speed.pcm" pad 0.3 1.5
+          done
       - name: Compile and run core tests
         working-directory: android-independent
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug

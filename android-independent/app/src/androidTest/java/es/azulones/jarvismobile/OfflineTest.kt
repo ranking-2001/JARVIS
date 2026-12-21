@@ -16,6 +16,24 @@ class OfflineTest {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         if(context.assets.list("")!!.contains("wake")) {
             org.vosk.Model(WakeService.modelPath(context)).use { m ->
+                val samples=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets
+                val results=listOf(125,155,180).map { speed ->
+                    val bytes=samples.open("$speed.pcm").use { it.readBytes() }
+                    val buffer=java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                    val pcm=ShortArray(4000)
+                    val words=mutableListOf<String>()
+                    org.vosk.Recognizer(m,16000f).use { recognizer ->
+                        while(buffer.hasRemaining()) {
+                            val count=minOf(buffer.remaining(),pcm.size)
+                            buffer.get(pcm,0,count)
+                            if(recognizer.acceptWaveForm(pcm,count)) {
+                                words.add(org.json.JSONObject(recognizer.result).optString("text"))
+                            }
+                        }
+                    }
+                    words.joinToString(" ")
+                }
+                assertTrue("Synthetic wake results $results",results.any { AssistantCore.isWake(it) })
                 org.vosk.Recognizer(m,16000f).use { r ->
                     r.acceptWaveForm(ShortArray(16000),16000)
                     assertFalse(AssistantCore.isWake(org.json.JSONObject(r.finalResult).optString("text")))
