@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private var input: EditText? = null
     private var send: Button? = null
     private var mic: Button? = null
+    private var draft = ""
     private var tab = "Chat"
     private var modelReady = false
     private var busy = false
@@ -91,7 +92,7 @@ class MainActivity : Activity() {
         root.addView(tabs)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(body,LinearLayout.LayoutParams(-1,0,1f))
-        messages.add("JARVIS" to "A su servicio. Puedes usar el chat básico y la agenda sin modelo. Carga una IA local para preguntas abiertas.")
+        messages.add("JARVIS" to "A su servicio. Prueba «Anota repasar Historia» o «Recuérdame en 30 minutos estudiar». Para preguntas abiertas, pulsa Modelo.")
         changeTab("Chat")
         // The engine is selected explicitly; no automatic loading or microphone.
         tts = TextToSpeech(this) { result ->
@@ -132,6 +133,7 @@ class MainActivity : Activity() {
     private fun say(message:String) = Toast.makeText(this,message,Toast.LENGTH_LONG).show()
     private fun changeTab(next:String) {
         stopRecognition()
+        input?.let { draft=it.text.toString() }
         tab=next; body.removeAllViews(); chatBox=null; chatScroll=null; input=null; send=null; mic=null
         when(tab) { "Chat"->showChat(); "Memoria"->showMemory(); else->showAgenda() }
         refreshState()
@@ -160,7 +162,7 @@ class MainActivity : Activity() {
         })
         body.addView(voiceRow)
         val line=horizontal()
-        input=field("Pregunta a JARVIS").apply { maxLines=4 }
+        input=field("Pregunta a JARVIS").apply { maxLines=4; setText(draft); setSelection(draft.length) }
         line.addView(input,LinearLayout.LayoutParams(0,-2,1f))
         mic=button("Mic",false){ startRecognition() }
         mic!!.contentDescription="Dictar pregunta con el micrófono"
@@ -214,11 +216,54 @@ class MainActivity : Activity() {
             }
         }
     }
+    private fun handleCommand(action: ChatCommand, original: String) {
+        when(action) {
+            ChatCommand.Notes -> changeTab("Memoria")
+            ChatCommand.Agenda -> changeTab("Agenda")
+            is ChatCommand.Invalid -> {
+                input?.setText(original)
+                append("JARVIS",action.reason)
+            }
+            is ChatCommand.Note, is ChatCommand.Alert -> {
+                val alert = action as? ChatCommand.Alert
+                val date = alert?.let { DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+                    .format(Instant.ofEpochMilli(it.due).atZone(ZoneId.systemDefault())) }
+                val detail = if(alert == null) (action as ChatCommand.Note).value else
+                    alert.task+"\n"+date+"\n"+ if(ReminderScheduler.canNotify(this))
+                        "El aviso puede retrasarse." else "Sin notificaciones. Puedes activarlas en Agenda."
+                val restore = { input?.setText(original) }
+                AlertDialog.Builder(this).setTitle(if(alert==null) "¿Guardar nota?" else "¿Crear recordatorio?")
+                    .setMessage(detail).setOnCancelListener { restore() }
+                    .setNegativeButton("Cancelar") { _,_ -> restore() }
+                    .setPositiveButton("Guardar") { _,_ ->
+                        if(alert==null) {
+                            if(updateData { it.copy(notes=it.notes+(action as ChatCommand.Note).value) })
+                                append("JARVIS","Nota guardada en Memoria.")
+                            else restore()
+                        } else if(alert.due <= System.currentTimeMillis()) {
+                            restore(); say("Ya ha pasado esa hora. Elige otra.")
+                        } else {
+                            val item=Reminder(UUID.randomUUID().toString(),alert.task,alert.due)
+                            if(updateData { it.copy(reminders=it.reminders+item) }) {
+                                ReminderScheduler.schedule(this,item)
+                                append("JARVIS","Guardado en Agenda para el "+date+".")
+                            } else restore()
+                        }
+                    }.show()
+            }
+        }
+    }
+
     private fun sendMessage() {
         if(busy) return
         val question=AssistantCore.clean(input?.text?.toString().orEmpty(),AssistantCore.maxInput)
         if(question.isBlank()) return
         input?.setText(""); stopRecognition()
+        val action = Commands.parse(question,java.time.ZonedDateTime.now())
+        if (action != null) {
+            handleCommand(action,question)
+            return
+        }
         append("TÚ",question)
         AssistantCore.direct(question,LocalDateTime.now())?.let { reply(question,it); return }
         if(!modelReady) { append("JARVIS","Para preguntas abiertas primero carga un modelo en el menú Modelo."); return }
@@ -284,7 +329,7 @@ class MainActivity : Activity() {
     }
 
     private fun startRecognition() {
-        if(busy || tab!="Chat") return
+        if(busy || tab!="Chat" || leftScreen) return
         if(recognition!=null) { stopRecognition(); return }
         if(!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
             say("El reconocimiento sin conexión no está disponible en este dispositivo.");return

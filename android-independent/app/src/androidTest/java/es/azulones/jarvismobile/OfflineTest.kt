@@ -1,0 +1,43 @@
+package es.azulones.jarvismobile
+
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.*
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.*
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.Assert.*
+
+@RunWith(AndroidJUnit4::class)
+class OfflineTest {
+    private fun submit(value:String) {
+        onView(withHint("Pregunta a JARVIS")).perform(replaceText(value),closeSoftKeyboard())
+        onView(withText("Enviar")).perform(click())
+    }
+    @Test fun confirmCancelAndReopen() {
+        ActivityScenario.launch(MainActivity::class.java).use { activity ->
+            submit("Anota prueba privada")
+            onView(withText("Cancelar")).perform(click())
+            activity.onActivity { assertTrue(PrivateStore.read(it).notes.isEmpty()) }
+            submit("Anota prueba privada")
+            onView(withText("Guardar")).perform(click())
+            submit("Recuerdame en 30 minutos estudiar")
+            onView(withText("Guardar")).perform(click())
+            activity.recreate()
+            activity.onActivity {
+                val data = PrivateStore.read(it)
+                assertEquals(listOf("prueba privada"),data.notes)
+                assertEquals("estudiar",data.reminders.single().description)
+                assertFalse(it.getSharedPreferences("private_data",0).all.toString().contains("prueba privada"))
+            }
+            onView(withText("Memoria")).perform(click())
+            onView(withText("prueba privada")).check(matches(isDisplayed()))
+            onView(withText("Borrar")).perform(click())
+            onView(withText("Agenda")).perform(click())
+            onView(withText("Borrar")).perform(scrollTo(),click())
+            activity.onActivity { assertEquals(LocalData(),PrivateStore.read(it)) }
+        }
+    }
+}

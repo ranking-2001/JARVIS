@@ -1,4 +1,4 @@
-# JARVIS Mobile · edición independiente 1.0 alpha
+# JARVIS Mobile · edición independiente 1.0 alpha 2
 
 Proyecto Android nativo separado de JARVIS Windows. No necesita PC, Ollama en red, cuentas de servicio ni API de pago. La IA procesa el texto en el propio teléfono con LiteRT-LM y CPU. La edición de escritorio permanece intacta.
 
@@ -30,3 +30,6 @@ Los modelos pequeños no equivalen a ChatGPT y pueden equivocarse. La instrucci�
 - https://developer.android.com/develop/background-work/background-tasks/persistent
 
 El código móvil es original y respeta los créditos/licencias del repositorio padre. Las dependencias y los modelos tienen sus propias condiciones; no se redistribuyen pesos.
+
+## Alpha 2 · órdenes sin modelo
+Escribe «Anota repasar Historia», «Recuérdame en 20 minutos estudiar» o «Avísame mañana a las 18:00 ir a pádel». También puedes dictar y revisar el texto antes de enviarlo. La app muestra una confirmación con el contenido y la fecha antes de guardar. Cancelar recupera el borrador. «Mis notas» y «Mi agenda» abren sus pestañas sin añadir contenido al historial del modelo. Si omites el día, se propone la próxima aparición de esa hora. Los plazos relativos admiten de un minuto a siete días.

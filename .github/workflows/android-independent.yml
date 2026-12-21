@@ -39,3 +39,13 @@ jobs:
           if grep -F 'android.permission.INTERNET' <<< "$permissions"; then
             echo "Unexpected network permission"; exit 1
           fi
+      - name: Enable hardware acceleration for the disposable emulator
+        run: sudo chown "$(whoami)" /dev/kvm
+      - name: Test offline commands on Android 14
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: gradle -p android-independent :app:connectedDebugAndroidTest
