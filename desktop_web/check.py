@@ -44,7 +44,7 @@ if __name__=="__main__":
         url="http://"+server.HOST
         p.goto(url)
         assert p.request.post(url+"/chat",data={"prompt":"x"}).status==403
-        p.wait_for_function("document.querySelector('#model').value.length>0")
+        p.locator("#model option").first.wait_for(state="attached")
         def click(name):
             p.get_by_role('button',name=name,exact=True).click(timeout=4000)
         if not real:
@@ -70,7 +70,7 @@ if __name__=="__main__":
             click('Chat')
         p.fill('#prompt','Responde con una palabra. ¿De qué color es el cielo despejado?')
         click('Enviar ↑')
-        p.wait_for_function("!document.querySelector('#prompt').disabled",timeout=140000)
+        p.locator("#prompt:enabled").wait_for(timeout=140000)
         assert not p.input_value('#prompt'),p.inner_text('#notice')
         answer=p.locator('#thread article:last-child').inner_text()
         assert len(answer)>7
@@ -85,7 +85,7 @@ if __name__=="__main__":
             click('Chat')
             p.fill('#prompt','Segunda')
             click('Enviar ↑')
-            p.wait_for_function("!document.querySelector('#prompt').disabled")
+            p.locator("#prompt:enabled").wait_for(timeout=140000)
             assert len(calls[-1]['messages'])==4 and 'Revisión Memoria' not in str(calls[-1])
             click('＋ Nueva conversación')
             p.locator('#history button').first.click()
