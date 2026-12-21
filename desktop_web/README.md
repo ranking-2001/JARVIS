@@ -36,11 +36,13 @@ Para despertar otro PC de tu red doméstica configura en el equipo emisor encend
 El ZIP de pruebas incluye Segno para el QR. Desde el código fuente, instala segno con `python -m pip install segno` o usa el enlace escrito.
 
 ## Llamadas telefónicas en Windows 11
+ 
+En la pantalla inicial pulsa **＋ Contacto** una sola vez por persona. Después pulsa su nombre o activa el micrófono con el cuadro vacío y di «Jarvis, llama a mamá». Comprueba el número y pulsa **Llamar**. Si falta el contacto, JARVIS te pedirá su número. Windows puede pedir elegir un marcador.
 
 Vincula tu Android en Enlace Móvil, activa Bluetooth en ambos equipos y comprueba la sección Llamadas. Microsoft explica la configuración en https://support.microsoft.com/es-es/windows/apps/make-and-receive-phone-calls-from-your-pc
 
 En JARVIS abre Llamadas → Teléfono · SIM del móvil. Introduce el número o guarda un alias en Contactos de JARVIS. Para preparar una llamada puedes escribir «Jarvis, llama a mamá» y pulsar Enviar, o decirlo durante una sesión con la IA. La agenda de alias se guarda en el navegador de este PC. El dictado puede procesar audio en servidores del navegador. Las órdenes reconocidas se resuelven antes de consultar a Ollama.
 
-Comprueba siempre el número. **Copiar y abrir Enlace Móvil** copia el número al portapapeles y solicita a Windows que abra la aplicación de Microsoft. En Llamadas pega con Ctrl+V y pulsa el botón de llamada. Si Windows no abre la aplicación, hazlo desde Inicio. **Usar marcador de Windows** solicita el controlador de enlaces tel: elegido en tu ordenador. Puede abrir otra aplicación o iniciar la llamada inmediatamente. Usa la primera opción para elegir específicamente Enlace Móvil.
+Comprueba siempre el número. **Copiar y abrir Enlace Móvil** copia el número al portapapeles y solicita a Windows que abra la aplicación de Microsoft. En Llamadas pega con Ctrl+V y pulsa el botón de llamada. Si Windows no abre la aplicación, hazlo desde Inicio. **Llamar** solicita el controlador de enlaces tel: elegido en tu ordenador. Puede abrir otra aplicación o iniciar la llamada inmediatamente. Usa la primera opción para elegir específicamente Enlace Móvil.
 
 La tarifa es la de tu operador si usas la SIM. JARVIS no confirma que la llamada se haya establecido ni controla su audio o finalización. Los números cortos, códigos especiales y extensiones quedan fuera del marcador. Para emergencias usa el teléfono directamente.

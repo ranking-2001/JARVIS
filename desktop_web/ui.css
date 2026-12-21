@@ -55,3 +55,7 @@ article.user{background:#123648;margin-left:12%}article.done{text-decoration:lin
 #confirmPhone strong{letter-spacing:1px}
 #confirmPhone button,#confirmPhone a{display:block;margin:10px 0;width:100%;text-align:center;padding:11px}
 #confirmPhone a{color:var(--a)}
+#quickCalls{display:flex;gap:7px;overflow-x:auto;flex:none;margin-bottom:16px;padding-bottom:5px}
+#quickCalls button{white-space:nowrap;border-radius:20px;padding:8px 13px;font-size:14px;color:var(--a)}
+#confirmPhone #dialer{background:var(--a);color:#08212f;font-weight:700;border-radius:12px;text-decoration:none}
+#confirmPhone #openPhone{font-size:13px;border:none;background:transparent;color:var(--muted)}

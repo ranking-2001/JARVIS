@@ -21,14 +21,26 @@ area.innerHTML=`
 const dialog=document.createElement('dialog');
 dialog.id='confirmPhone';
 dialog.innerHTML=`<h2>Confirmar llamada</h2><strong id="who"></strong>
-<p>Tu operador puede aplicar cargos. El marcador de Windows podría llamar de inmediato.</p>
+<p>Windows usará tu marcador predeterminado. Puede llamar de inmediato y aplicar tu tarifa.</p>
+<a id="dialer">Llamar</a>
 <button id="back" autofocus>Cancelar</button>
 <button id="openPhone">Copiar y abrir Enlace Móvil</button>
-<a id="dialer">Usar marcador de Windows</a>
 <p role="status" id="result"></p>`;
 const get=id=>document.getElementById(id);
 get('callPanel').append(area);
 document.body.append(dialog);
+const shortcuts=el('div','',get('chat'));
+shortcuts.id='quickCalls';
+get('chat').prepend(shortcuts);
+function setup(name=''){
+ show('Llamadas');area.open=true;
+ const form=get('addContact');
+ form.parentElement.open=true;
+ get('alias').value=name;get('mobile').value='';
+ get('info').textContent=name?'Guarda su número una vez para llamar por nombre.':'';
+ get(name?'mobile':'alias').focus();
+ form.scrollIntoView({block:'center'});
+}
 const storage='jarvis.phone.v1';
 let contacts=JSON.parse(localStorage.getItem(storage)||'[]'),target='';
 const norm=s=>s.trim().toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
@@ -38,7 +50,11 @@ function validate(text){
 }
 function render(){
  const book=get('book');book.replaceChildren();
+ shortcuts.replaceChildren();
+ button(shortcuts,'＋ Contacto',()=>setup());
+ button(shortcuts,'Marcar número',()=>{show('Llamadas');area.open=true;get('number').focus()});
  for(const c of contacts){
+  button(shortcuts,'☎ '+c.alias,()=>{if(busy||window.inCall)return notice('Termina primero la conversación activa.');review(c.number,c.alias)});
   const row=el('div','',book);
   button(row,c.alias+' · '+c.number,()=>review(c.number,c.alias));
   button(row,'Eliminar',()=>{
@@ -62,7 +78,7 @@ function review(raw,alias=''){
  dialog.showModal();
 }
 get('back').onclick=()=>dialog.close();
-dialog.onclose=()=>{get('dialer').removeAttribute('href');target=''};
+dialog.onclose=()=>{if(dialog.open)return;get('dialer').removeAttribute('href');target=''};
 get('dialer').onclick=e=>{
  if(!target||window.inCall||!e.isTrusted){e.preventDefault();return}
  get('result').textContent='Revisa qué aplicación ha elegido Windows. Si no se abre, usa Enlace Móvil.';
@@ -99,6 +115,7 @@ window.phoneCommand=(phrase,before)=>{
  const c=contacts.find(item=>norm(item.alias)===norm(m[1]));
  if(c)review(c.number,c.alias);
  else if(validate(m[1]))review(m[1]);
+ else if(m[1].length<=42&&/^[a-záéíóúüñ ]+$/i.test(m[1]))setup(m[1]);
  else get('info').textContent='No encuentro ese destino exacto. Añade el contacto o escribe el número.';
  return true;
 };

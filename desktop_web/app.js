@@ -170,7 +170,12 @@ ui.talk.onclick=()=>{
  if(!prefs.consent&&!confirm('El navegador puede enviar audio a su proveedor para transcribirlo. ¿Activar el dictado?'))return;
  prefs.consent=true;persist();
  const mic=new Speech();recognition=mic;mic.lang='es-ES';
- mic.onresult=e=>{if(recognition===mic)ui.prompt.value=(ui.prompt.value+' '+e.results[0][0].transcript).trim().slice(0,8000)};
+ mic.onresult=e=>{
+  if(recognition!==mic)return;
+  const heard=e.results[0][0].transcript.trim();
+  if(!ui.prompt.value.trim()&&window.phoneCommand(heard))return;
+  ui.prompt.value=(ui.prompt.value+' '+heard).trim().slice(0,8000);
+ };
  mic.onerror=e=>{if(e.error!=='aborted')notice('Dictado interrumpido. Comprueba el permiso de micrófono y el servicio de voz.')};
  mic.onend=()=>{if(recognition===mic){recognition=null;if(!busy)phase()}};
  try{mic.start();phase('listen')}catch{recognition=null;phase();notice('No se pudo abrir el micrófono.')}
