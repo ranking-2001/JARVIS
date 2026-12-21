@@ -34,7 +34,13 @@ function btn(label,fn,style=''){
  b.onclick=async()=>{unlock();b.disabled=true;try{await fn(b)}catch(e){status.textContent=e.message}finally{b.disabled=false}};
  line.append(b);return b;
 }
+const incomingUI=window.createIncoming({host,panel,unlock,tone,
+ available:()=>mode==='idle'&&(!host||(!busy&&!recognition&&!speech)),
+ relay:()=>{if(ready&&key)signal('ping').catch(()=>{status.textContent='No se pudo enviar el aviso al dispositivo.'})},
+ converse:()=>{show('Llamadas');try{assistant()}catch(e){status.textContent=e.message}}
+});
 function reset(message='Llamada finalizada'){
+ incomingUI.close();if(!key)incomingUI.clearRelay();
  stamp++;clearTimeout(timer);clearInterval(ringTimer);
  if(mic){mic.onend=null;mic.abort();mic=null}
  if(voice){voice=null;speechSynthesis.cancel()}
@@ -82,12 +88,14 @@ async function poll(session){
   if(session!==key)return;
   for(const event of result.events){
    if(event.type==='ready'){ready=true;ticket.replaceChildren();idle('Vinculado')}
+   if(event.type==='ping'&&!host)incomingUI.remote();
    if(event.type==='offer'){
+    if(incomingUI.active()){signal('reject').catch(()=>{});continue}
     if(mode!=='idle'){signal('hangup').catch(()=>{});reset('Llamadas simultáneas. Reintenta.');continue}
     if(host){show('Llamadas');quiet()}
     offer=event;mode='ring';status.textContent='Llamada entrante';line.replaceChildren();
-    btn('Aceptar',()=>connect(event),'accept');btn('Rechazar',()=>end('reject'),'hang');
-    tone();ringTimer=setInterval(tone,1600);timer=setTimeout(()=>end('reject'),45000);
+    incomingUI.present({name:host?'Dispositivo vinculado':'JARVIS',reason:host?'Llamada de audio · WebRTC':'Audio en directo desde el PC vinculado',
+     accept:()=>connect(event),reject:()=>end('reject')});
    }
    if(event.type==='answer'&&pc)await pc.setRemoteDescription(event);
    if(['reject','hangup'].includes(event.type))reset(event.type==='reject'?'Llamada rechazada':'Llamada finalizada');
@@ -186,5 +194,5 @@ window.addEventListener('pagehide',()=>{
  if(key)fetch('/signal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'leave',key}),keepalive:true}).catch(()=>{});
  key='';reset();
 });
-idle(host?'Elige una línea':'Invitación privada');
+idle(host?'Línea disponible':'Invitación privada');
 })();

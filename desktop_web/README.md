@@ -46,3 +46,11 @@ En JARVIS abre Llamadas → Teléfono · SIM del móvil. Introduce el número o 
 Comprueba siempre el número. **Copiar y abrir Enlace Móvil** copia el número al portapapeles y solicita a Windows que abra la aplicación de Microsoft. En Llamadas pega con Ctrl+V y pulsa el botón de llamada. Si Windows no abre la aplicación, hazlo desde Inicio. **Llamar** solicita el controlador de enlaces tel: elegido en tu ordenador. Puede abrir otra aplicación o iniciar la llamada inmediatamente. Usa la primera opción para elegir específicamente Enlace Móvil.
 
 La tarifa es la de tu operador si usas la SIM. JARVIS no confirma que la llamada se haya establecido ni controla su audio o finalización. Los números cortos, códigos especiales y extensiones quedan fuera del marcador. Para emergencias usa el teléfono directamente.
+
+## Llamadas entrantes de JARVIS
+
+En **Llamadas**, activa **Permitir llamadas de JARVIS** y pulsa **Probar llamada**. El permiso empieza apagado y se recuerda en este navegador. Puedes desactivarlo en el panel o durante un aviso. Permite llamadas internas cuando venzan recordatorios a cualquier hora y, si lo activas, un resumen diario a la hora local elegida. No autoriza llamadas de pago, el uso del micrófono ni llamadas de terceros. Las llamadas WebRTC manuales siguen su propio proceso de vinculación.
+
+Acepta para ver el mensaje y oírlo si hay una voz española local disponible. El botón Hablar con JARVIS abre la conversación con el modelo del PC tras pedir permiso. Cuando estás ocupado, los recordatorios conservan el aviso normal. Una llamada sin responder deja de sonar tras 45 segundos. El registro queda en Recordatorios. El resumen requiere que la página esté activa en el minuto elegido.
+
+Para reflejar el aviso en una sesión vinculada, activa el permiso en ambas páginas y marca **Avisar también al dispositivo vinculado** en el ordenador. El invitado recibe un aviso genérico sin la agenda. Se limita a uno cada 30 segundos. Mantén las páginas abiertas y el PC despierto. El navegador puede pausar el sonido, la ejecución o las notificaciones en segundo plano. Los avisos de JARVIS no cambian el identificador telefónico de tu operador.

@@ -108,12 +108,16 @@ ui.edit.onsubmit=e=>{
 function checkTime(){
  ui.clock.textContent=new Date().toLocaleTimeString('es-ES');
  const due=db.entries.filter(x=>x.at&&!x.sent&&x.at<=Date.now());
- if(!due.length)return;
+ if(!due.length){
+  if(ui.pending.childElementCount&&!ui.alerts.open&&!window.inCall&&!document.querySelector('dialog[open]'))ui.alerts.showModal();
+  return;
+ }
+ const ringing=window.reminderCall?.(due);
  for(const r of due){
-  r.sent=true;el('p',r.text,ui.pending);
+  r.sent=true;if(ringing)continue;el('p',r.text,ui.pending);
   if(window.Notification?.permission==='granted')try{new Notification('JARVIS · Recordatorio',{body:r.text})}catch{}
  }
- persist();if(!ui.alerts.open)ui.alerts.showModal();
+ persist();if(!ringing&&!document.querySelector('dialog[open]')&&!window.inCall)ui.alerts.showModal();
  if(page==='Recordatorios')records();
 }
 ui.alerts.onclose=()=>ui.pending.replaceChildren();ui.ack.onclick=()=>ui.alerts.close();
@@ -204,4 +208,4 @@ ui.send.onsubmit=async e=>{
 ui.prompt.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();ui.send.requestSubmit()}};
 ui.new.onclick=()=>openChat(null);ui.search.oninput=historyList;
 for(const p of pages)button(document.querySelector('nav'),p,()=>show(p));
-show('Chat');refresh();checkTime();setInterval(checkTime,1000);document.addEventListener('visibilitychange',checkTime);
+show('Chat');refresh();window.addEventListener("DOMContentLoaded",checkTime);setInterval(checkTime,1000);document.addEventListener('visibilitychange',checkTime);

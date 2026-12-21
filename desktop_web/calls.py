@@ -57,6 +57,7 @@ class Pair:
                 self.keys = {"host": token()}
                 self.until = now + 180
                 self.events = {"host": [], "guest": []}
+                self.last_ping = -60
                 self.caller = None
                 self.connected = False
                 self.last = {"host": now, "guest": now}
@@ -86,6 +87,12 @@ class Pair:
             if "guest" not in self.keys or len(self.events[other]) >= 12:
                 raise ValueError("El otro dispositivo no está disponible.")
             event = {"type": op}
+            if host and op == "ping" and not self.caller:
+                if now-self.last_ping<30:
+                    raise ValueError("Espere antes de repetir el aviso.")
+                self.last_ping=now
+                self.events[other].append(event)
+                return {}
             if op in ("offer","answer"):
                 sdp = data.get("sdp")
                 if not isinstance(sdp,str) or len(sdp)>50000 or "m=audio " not in sdp:
@@ -138,7 +145,7 @@ def start(handler, root):
     class Guest(BaseHTTPRequestHandler):
         send = handler.send
         def do_GET(self):
-            files = {"/":("guest.html","text/html"),"/calls.js":("calls.js","text/javascript"),
+            files = {"/incoming.js":("incoming.js","text/javascript"),"/":("guest.html","text/html"),"/calls.js":("calls.js","text/javascript"),
                      "/ui.css":("ui.css","text/css")}
             if self.path not in files:
                 return self.send(404,{})

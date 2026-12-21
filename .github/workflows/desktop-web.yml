@@ -17,6 +17,7 @@ jobs:
           node --check desktop_web/app.js
           pip install playwright segno
           node --check desktop_web/calls.js
+          node --check desktop_web/incoming.js
           node --check desktop_web/phone.js
       - name: Browser, persistence and permissions
         run: python desktop_web/check.py
@@ -27,7 +28,7 @@ jobs:
           mkdir -p package/core package/desktop_web
           cp core/__init__.py core/local_chat.py package/core/
           cp JARVIS_WEB.cmd NOTICE.md package/
-          cp desktop_web/{app.js,phone.js,calls.js,calls.py,guest.html,index.html,ui.css,server.py,README.md} package/desktop_web/
+          cp desktop_web/{app.js,incoming.js,phone.js,calls.js,calls.py,guest.html,index.html,ui.css,server.py,README.md} package/desktop_web/
           pip install --no-deps --target package/desktop_web segno
       - uses: actions/upload-artifact@v4
         with:

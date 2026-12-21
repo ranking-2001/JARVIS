@@ -59,3 +59,73 @@ article.user{background:#123648;margin-left:12%}article.done{text-decoration:lin
 #quickCalls button{white-space:nowrap;border-radius:20px;padding:8px 13px;font-size:14px;color:var(--a)}
 #confirmPhone #dialer{background:var(--a);color:#08212f;font-weight:700;border-radius:12px;text-decoration:none}
 #confirmPhone #openPhone{font-size:13px;border:none;background:transparent;color:var(--muted)}
+
+/* Desktop console */
+:root{--a:#77ecff;--edge:#214054;--muted:#96adbe;background:#050b13;font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif}
+body{background:radial-gradient(ellipse at 42% 42%,#0b2434,transparent 58%)}
+header{background:linear-gradient(90deg,#08131f,#0a1e2d88,#08121d);position:relative}
+header:before{content:"";width:28px;height:28px;border-radius:50%;border:1px solid #5ae1f7;background:radial-gradient(circle,#fff 8%,#66edff 14%,transparent 26%,transparent 41%,#5ae1f7 42% 46%,transparent 48%),repeating-conic-gradient(#4fcde555 0 20deg,transparent 20deg 30deg);box-shadow:0 0 24px #28d4ff44;flex:none;margin-right:-18px}
+header strong{font-weight:550;letter-spacing:5px}
+header:after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,#58dbff,transparent)}
+#clock{font-size:15px;letter-spacing:3px;color:var(--a)}
+aside,section{background:linear-gradient(155deg,#0c1a28e6,#060e19)}
+aside{padding:22px 16px}
+nav{padding:14px 0;margin-bottom:16px;counter-reset:idx}
+nav button{display:flex;align-items:center;gap:14px;padding:10px 12px;counter-increment:idx}
+nav button:before{content:counter(idx,decimal-leading-zero);font:11px monospace;letter-spacing:1px;color:#7294a8}
+nav button.active:before{color:var(--a)}
+nav button.active{background:linear-gradient(100deg,#123b50,#0d213099);border:1px solid #1c4559}
+button{transition:box-shadow .2s,transform .2s,background .2s}
+button:hover{box-shadow:0 0 18px #65d8ff18;transform:translateY(-1px)}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #7cf5ff;outline-offset:2px}
+#new,#send button,#line .accept{background:linear-gradient(135deg,#aff9ff,#48d4ef);color:#001d2b}
+#core{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(circle at center,#03618b35,transparent 68%),linear-gradient(160deg,#06152280,#05101d)}
+#core:before{content:"";position:absolute;inset:0;z-index:-1;background-image:radial-gradient(#93eaff40 .8px,transparent 1px);background-size:21px 21px;mask-image:radial-gradient(circle,#000,transparent 78%)}
+.radar{filter:drop-shadow(0 0 6px #43cbff55)}
+.radar:before,.radar:after{content:"";position:absolute;border-radius:50%;inset:-4%;border:1px dashed currentColor;opacity:.38}
+.radar:after{inset:27%;border:1px solid;box-shadow:0 0 24px,inset 0 0 24px}
+.radar em{background:radial-gradient(white 8%,currentColor 20%,transparent 46%,currentColor 47% 48%,transparent 50%),repeating-conic-gradient(#60dfff55 0 4deg,transparent 4deg 12deg)}
+#talk{background:#091e2c;border-color:#337486;box-shadow:inset 0 0 14px #4ccaff1a}
+#phase:before,#phase:after{content:"";display:inline-block;width:20px;height:1px;vertical-align:middle;background:currentColor;margin:0 10px}
+h1{font-weight:500;letter-spacing:-.7px;font-size:27px}
+article{border-color:#244457;background:linear-gradient(120deg,#102537,#0d1d2b);line-height:1.65}
+article.user{background:linear-gradient(120deg,#103548,#0a2e3e);border-color:#256174}
+#send{background:#071521;border:1px solid #31546b;border-radius:18px;padding:8px}
+#prompt{border:none;background:none;min-height:56px;padding:8px}
+#callPanel{scrollbar-width:thin;scrollbar-color:#255265 transparent;padding-right:4px}
+#callPanel small{margin-top:5px;font-size:13px;line-height:1.45}
+.callPrefs{border:1px solid #295366;border-radius:18px;padding:17px;background:radial-gradient(ellipse at top right,#16415577,transparent 72%),#0a1b29}
+#callPanel .allow{display:flex;align-items:center;justify-content:space-between;margin:0 0 6px;gap:14px;font-weight:600;color:#f1fcff}
+.allow small{font-weight:400}
+#allowJarvis{appearance:none;flex:none;padding:0;width:48px;height:28px;border-radius:22px;margin:0;cursor:pointer;background:#243a49;position:relative}
+#allowJarvis:before{content:"";width:20px;height:20px;background:#d6e3ec;position:absolute;top:3px;left:3px;border-radius:50%;transition:transform .22s}
+#allowJarvis:checked{background:#67edcc}
+#allowJarvis:checked:before{transform:translateX(20px);background:#053d41}
+#allowJarvis:focus-visible{outline:2px solid white;outline-offset:4px}
+#callFeedback{color:#87d9e8}
+#callStatus{font-size:16px;overflow-wrap:anywhere;padding-top:8px}
+#callStatus:before{content:"◉";margin-right:9px}
+#line{display:flex;flex-wrap:wrap}
+#line button{flex:auto}
+#phone>summary{font-weight:550}
+#incoming{width:min(490px,94vw);max-width:94vw;max-height:94dvh;padding:clamp(20px,4vh,42px) 25px;border:1px solid #42748a;border-radius:36px;text-align:center;white-space:normal;overflow:auto;background:radial-gradient(ellipse at 50% 32%,#0d4861,#091e30 42%,#050e1a 82%);box-shadow:0 36px 115px #000b,inset 0 1px #b4faff55,0 0 90px #00bbff1f}
+#incoming::backdrop{background:#020914cb;backdrop-filter:blur(16px)}
+.channel{display:flex;align-items:center;justify-content:center;gap:10px;font:11px monospace;letter-spacing:3px;color:#acdeed}
+.channel i{background:#7dffd3;width:7px;height:7px;border-radius:50%;box-shadow:0 0 14px #54ffbb}
+.signalOrb{width:min(38vw,24vh,182px);aspect-ratio:1;margin:clamp(30px,6vh,60px) auto 30px;position:relative;display:grid;place-items:center;border:1px solid #b5feff;border-radius:50%;background:radial-gradient(circle,#0c475a 5%,#072938 43%,#4dcdea 44%,#0a3750 47%,#06202e 60%,#0c5974);box-shadow:0 0 44px #15cdff55,inset 0 0 24px #48f4ff99}
+.signalOrb b{font:300 clamp(38px,9vh,76px) "Segoe UI",sans-serif;color:white;text-shadow:0 0 20px var(--a)}
+.signalOrb i{position:absolute;inset:6%;border-radius:50%;background:repeating-conic-gradient(#74efff 0 2deg,#204259 2deg 5deg);mask:radial-gradient(transparent 62%,black 63%);animation:orbit 24s linear infinite}
+.signalOrb i+i{inset:-1%;background:none;mask:none;border:1px solid #74efff;animation:radio 2.4s ease-out infinite}
+.signalOrb i:last-of-type{animation-delay:-1.2s}
+@keyframes radio{from{transform:scale(1);opacity:.85}to{transform:scale(1.48);opacity:0}}
+#incoming h2{font-size:clamp(28px,5vh,42px);letter-spacing:5px;font-weight:520;margin:0}
+#subtitle{color:#81efff;font-size:18px}
+#reason{margin:12px auto;max-height:18vh;overflow:auto}
+#actions{display:flex;justify-content:space-evenly;align-items:flex-start;margin-top:24px}
+#actions button{display:grid;place-items:center;gap:10px;background:none;border:none;font-size:14px;padding:7px;width:48%;color:#eaf8ff}
+#actions svg{width:63px;height:63px;fill:currentColor;padding:18px;box-sizing:border-box;border-radius:50%;box-shadow:0 0 30px #4cffac33;background:#55e5b6;color:#033529}
+#actions .decline svg{transform:rotate(135deg);background:#ff6177;color:#340710;box-shadow:0 0 30px #ff4d6726}
+#revoke{font-size:13px;color:#a6bacb;border:none;background:none;margin-top:16px}
+@media(max-width:940px){#core{gap:4px}.radar{margin:0 auto}nav button{padding:8px;gap:7px}}
+@media(max-width:650px){header{gap:23px}header strong{font-size:15px;letter-spacing:2px}#clock{font-size:12px;letter-spacing:1px}.guest{padding:18px}}
+@media(prefers-reduced-motion:reduce){.signalOrb i{animation:none}button:hover{transform:none}}

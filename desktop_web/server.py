@@ -82,7 +82,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("Host") != HOST:
             return self.send(403, {})
-        files = {"/phone.js": ("phone.js", "text/javascript"), "/calls.js": ("calls.js", "text/javascript"), "/": ("index.html", "text/html"), "/ui.css": ("ui.css","text/css"),
+        files = {"/incoming.js":("incoming.js","text/javascript"),"/phone.js": ("phone.js", "text/javascript"), "/calls.js": ("calls.js", "text/javascript"), "/": ("index.html", "text/html"), "/ui.css": ("ui.css","text/css"),
                  "/app.js": ("app.js","text/javascript")}
         if self.path in files:
             name, mime = files[self.path]
