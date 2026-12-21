@@ -32,5 +32,7 @@ jobs:
         run: |
           docker run -d --name localmodel -p 127.0.0.1:11434:11434 ollama/ollama:latest
           curl --retry 12 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:11434/api/tags
-          docker exec localmodel ollama pull smollm2:135m
+          docker exec localmodel ollama pull qwen2.5:1.5b
+          cp desktop_web/check.py package/desktop_web/
+          cd package
           REAL_OLLAMA=1 python desktop_web/check.py
