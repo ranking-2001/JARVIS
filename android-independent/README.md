@@ -1,8 +1,9 @@
-# JARVIS Mobile · edición independiente 1.0 alpha 2
+# JARVIS Mobile · edición independiente 1.0 alpha 3
 
 Proyecto Android nativo separado de JARVIS Windows. No necesita PC, Ollama en red, cuentas de servicio ni API de pago. La IA procesa el texto en el propio teléfono con LiteRT-LM y CPU. La edición de escritorio permanece intacta.
 
 ## Funciones
+- Estado muestra los recursos disponibles, el modelo, la voz y los permisos. Probar chat envía un saludo local sin modificar el borrador ni solicitar permisos.
 - Reactor procedural original, indicador de estado, chat local en español.
 - Sin modelo: hora, fecha, saludo, ayuda, notas y agenda funcionan de forma determinista. No se simula una IA generativa.
 - Con un modelo compatible: preguntas abiertas y contexto acotado de los dos últimos turnos; la IA no recibe herramientas de control. Las respuestas pueden contener errores y no tienen acceso a noticias actuales.

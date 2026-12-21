@@ -57,7 +57,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           src=app/build/outputs/apk/release/app-release-unsigned.apk
           mkdir -p preview
-          out=preview/JARVIS-Mobile-1.0-alpha2.apk
+          out=preview/JARVIS-Mobile-1.0-alpha3.apk
           key="$RUNNER_TEMP/preview.p12"
           trap 'rm -f "$key"' EXIT
           export PREVIEW_PASS="$(openssl rand -hex 32)"
@@ -75,7 +75,7 @@ jobs:
       - name: Store verified test package
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-Mobile-Android-alpha2
+          name: JARVIS-Mobile-Android-alpha3
           path: |
             android-independent/preview/*.apk
             android-independent/preview/SHA256SUMS.txt

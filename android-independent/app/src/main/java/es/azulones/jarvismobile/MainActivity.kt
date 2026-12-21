@@ -79,6 +79,7 @@ class MainActivity : Activity() {
         val name = text("JARVIS",26,ink,true)
         header.addView(name, LinearLayout.LayoutParams(0,-2,1f))
         modelButton = button("Modelo", false) { modelMenu() }
+        header.addView(button("Estado", false) { showDeviceStatus() })
         header.addView(modelButton)
         root.addView(header)
         status = text("Móvil · sin conexión al PC",13,subtle)
@@ -92,7 +93,7 @@ class MainActivity : Activity() {
         root.addView(tabs)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(body,LinearLayout.LayoutParams(-1,0,1f))
-        messages.add("JARVIS" to "A su servicio. Prueba «Anota repasar Historia» o «Recuérdame en 30 minutos estudiar». Para preguntas abiertas, pulsa Modelo.")
+        messages.add("JARVIS" to "A su servicio, señor. Pulsa Estado para probar el chat. También puedes escribir «Anota repasar Historia» o «Recuérdame en 30 minutos estudiar». Para preguntas abiertas, pulsa Modelo.")
         changeTab("Chat")
         // The engine is selected explicitly; no automatic loading or microphone.
         tts = TextToSpeech(this) { result ->
@@ -189,6 +190,48 @@ class MainActivity : Activity() {
         chatBox?.let { appendMessageView(it,role,content) }
         chatScroll?.post { chatScroll?.fullScroll(View.FOCUS_DOWN) }
     }
+    private fun showDeviceStatus() {
+        stopRecognition()
+        val memory = android.app.ActivityManager.MemoryInfo()
+        (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(memory)
+        val micAllowed = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val dictation = when {
+            !SpeechRecognizer.isOnDeviceRecognitionAvailable(this) -> "Sin servicio de dictado local"
+            !micAllowed -> "Pulsa Mic en el chat para pedir permiso"
+            else -> "Servicio local disponible. Prueba Mic en español"
+        }
+        val model = when {
+            busy -> "Procesando en el teléfono"
+            modelReady -> "Modelo cargado"
+            local.hasModel -> "Pulsa Modelo para cargar el archivo guardado"
+            else -> "Para preguntas abiertas, importa un archivo .litertlm en Modelo"
+        }
+        val report = listOf(
+            "Sin PC ni modelo puedes consultar la hora, tomar notas y crear recordatorios.",
+            "IA local · $model",
+            "Dictado · $dictation",
+            "Voz · " + when {
+                !localVoice -> "Sin voz española local detectada por ahora"
+                speakingEnabled -> "Lectura activada"
+                else -> "Disponible. Pulsa Voz en el chat para activarla"
+            },
+            "Avisos · " + if (ReminderScheduler.canNotify(this)) "Permitidos" else "Desactivados. Revisa Agenda",
+            "RAM disponible · ${memory.availMem / 1_000_000} MB" +
+                if (memory.lowMemory || memory.availMem < AssistantCore.minFreeRam) " (insuficiente para cargar la IA)" else "",
+            "Espacio libre · ${filesDir.usableSpace / 1_000_000} MB"
+        )
+        val dialog = AlertDialog.Builder(this).setTitle("Estado de JARVIS")
+            .setMessage(report.joinToString("\n\n"))
+            .setNegativeButton("Cerrar", null)
+        if (!busy) dialog.setPositiveButton("Probar chat") { _, _ ->
+            changeTab("Chat")
+            val greeting = "Hola JARVIS"
+            append("TÚ", greeting)
+            reply(greeting, requireNotNull(AssistantCore.direct(greeting, LocalDateTime.now())))
+        }
+        dialog.show()
+    }
+
     private fun refreshState() {
         if(!::status.isInitialized) return
         status.text=when {
@@ -342,13 +385,14 @@ class MainActivity : Activity() {
             val r=SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
             recognition=r
             r.setRecognitionListener(object:RecognitionListener {
-                override fun onReadyForSpeech(params:Bundle?) { status.text="Micrófono activo · dicta ahora";reactor.state="ESCUCHANDO" }
+                override fun onReadyForSpeech(params:Bundle?) { if(recognition !== r) return; status.text="Micrófono activo · dicta ahora";reactor.state="ESCUCHANDO" }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB:Float) {}
                 override fun onBufferReceived(buffer:ByteArray?) {}
-                override fun onEndOfSpeech() { status.text="Transcribiendo en el dispositivo…" }
-                override fun onError(error:Int) { stopRecognition();say("No se pudo transcribir sin conexión. Puedes escribir.") }
+                override fun onEndOfSpeech() { if(recognition !== r) return; status.text="Transcribiendo en el dispositivo…" }
+                override fun onError(error:Int) { if(recognition !== r) return; stopRecognition();say("No se pudo transcribir sin conexión. Puedes escribir.") }
                 override fun onResults(results:Bundle?) {
+                    if(recognition !== r) return
                     val heard=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     stopRecognition()
                     if(heard!=null && tab=="Chat") input?.setText(AssistantCore.clean(heard,AssistantCore.maxInput))

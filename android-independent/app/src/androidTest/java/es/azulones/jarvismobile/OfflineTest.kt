@@ -16,6 +16,16 @@ class OfflineTest {
         onView(withHint("Pregunta a JARVIS")).perform(replaceText(value),closeSoftKeyboard())
         onView(withText("Enviar")).perform(click())
     }
+    @Test fun testChatPreservesDraft() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            onView(withHint("Pregunta a JARVIS")).perform(replaceText("Mi borrador"), closeSoftKeyboard())
+            onView(withText("Estado")).perform(click())
+            onView(withText("Estado de JARVIS")).check(matches(isDisplayed()))
+            onView(withText("Probar chat")).perform(click())
+            onView(withText("A su servicio. ¿En qué puedo ayudarle, señor?")).check(matches(isDisplayed()))
+            onView(withHint("Pregunta a JARVIS")).check(matches(withText("Mi borrador")))
+        }
+    }
     @Test fun confirmCancelAndReopen() {
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
             submit("Anota prueba privada")
